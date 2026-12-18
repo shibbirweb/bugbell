@@ -1,4 +1,4 @@
-import { Button, CheckBox, GridBox, LineEdit, SpinBox, TextEdit, VerticalBox } from "std-widgets.slint";
+import { Button, CheckBox, ComboBox, GridBox, LineEdit, SpinBox, TextEdit, VerticalBox } from "std-widgets.slint";
 
 export component SettingsWindow inherits Window {
     title: "Bugbell Settings";
@@ -12,6 +12,8 @@ export component SettingsWindow inherits Window {
     in-out property <int> poll-minutes: 5;
     in-out property <int> snooze-minutes: 30;
     in-out property <string> claude-command;
+    in property <[string]> open-claude-in-labels;
+    in-out property <int> open-claude-in-index;
     in-out property <bool> start-at-login;
     in-out property <string> mapping-text;
     in property <string> status-text;
@@ -108,6 +110,18 @@ export component SettingsWindow inherits Window {
                 LineEdit {
                     text <=> root.claude-command;
                     placeholder-text: "claude";
+                }
+            }
+
+            Row {
+                Text {
+                    text: "Open Claude in";
+                    vertical-alignment: center;
+                }
+
+                ComboBox {
+                    model: root.open-claude-in-labels;
+                    current-index <=> root.open-claude-in-index;
                 }
             }
 

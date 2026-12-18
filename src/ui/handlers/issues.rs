@@ -2,7 +2,8 @@ use slint::{ComponentHandle, ModelRc, SharedString, StandardListViewItem, VecMod
 
 use crate::actions::build_prompt::append_note;
 use crate::actions::take_issue_action::find_repo_path;
-use crate::models::issue::IssueRecord;
+use crate::config::settings::OpenClaudeIn;
+use crate::models::issue::{IssueRecord, IssueStatus};
 use crate::services::opener::open_link;
 use crate::support::action::Action;
 use crate::support::errors::AppError;
@@ -15,49 +16,85 @@ pub fn wire(context: &UiContext) {
         .map(|action| SharedString::from(action.label()))
         .collect();
     window.set_action_labels(ModelRc::new(VecModel::from(action_labels)));
+    window.on_view_changed(|| {
+        with_context(|context| {
+            context.issue_window.set_status_text(SharedString::new());
+            reload(context, None);
+        })
+    });
     window.on_issue_selected(|issue_index| with_context(|context| show_issue(context, issue_index)));
     window.on_action_selected(|_| with_context(refresh_prompt));
     window.on_start_in_terminal(|| {
         with_context(|context| {
             let action = selected_action(&context.issue_window);
-            take_action(context, action);
+            take_action(context, action, OpenClaudeIn::Terminal);
+        })
+    });
+    window.on_open_in_claude_desktop(|| {
+        with_context(|context| {
+            let action = selected_action(&context.issue_window);
+            take_action(context, action, OpenClaudeIn::ClaudeDesktop);
         })
     });
     window.on_copy_prompt(|| with_context(copy_prompt));
     window.on_open_in_sentry(|| with_context(open_in_sentry));
-    window.on_later(|| with_context(|context| take_action(context, Action::Later)));
-    window.on_ignore(|| with_context(|context| take_action(context, Action::Ignore)));
+    window.on_later(|| with_context(|context| take_action(context, Action::Later, OpenClaudeIn::Terminal)));
+    window.on_ignore(|| with_context(|context| take_action(context, Action::Ignore, OpenClaudeIn::Terminal)));
 }
 
+/// Opens on the New view, with the button for the Open Claude in setting as the primary one.
 pub fn open(context: &UiContext) {
-    context.issue_window.set_status_text(SharedString::new());
-    reload(context);
-    if let Err(error) = context.issue_window.show() {
+    let window = &context.issue_window;
+    let open_claude_in = context.watcher.borrow().settings().open_claude_in;
+    window.set_prefers_claude_desktop(open_claude_in == OpenClaudeIn::ClaudeDesktop);
+    window.set_show_all(false);
+    window.set_status_text(SharedString::new());
+    reload(context, None);
+    if let Err(error) = window.show() {
         eprintln!("bugbell: cannot show the Issue window: {error}");
     }
 }
 
-/// Lists the pending issues again and selects the first one.
-fn reload(context: &UiContext) {
+/// Lists the issues of the current view again (New: the pending ones, All assigned: every assigned one) and selects
+/// `keep_issue_id` when it is still listed, otherwise the first issue.
+fn reload(context: &UiContext, keep_issue_id: Option<&str>) {
     let window = &context.issue_window;
-    let pending_issues = match context.watcher.borrow().pending_issues() {
-        Ok(pending_issues) => pending_issues,
+    let is_showing_all = window.get_show_all();
+    let listed_result = if is_showing_all {
+        context.watcher.borrow().assigned_issues()
+    } else {
+        context.watcher.borrow().pending_issues()
+    };
+    let listed_issues = match listed_result {
+        Ok(listed_issues) => listed_issues,
         Err(error) => {
             window.set_status_text(error.to_string().into());
             Vec::new()
         }
     };
-    let rows: Vec<StandardListViewItem> = pending_issues
+    let rows: Vec<StandardListViewItem> = listed_issues
         .iter()
-        .map(|(_, record)| StandardListViewItem::from(format!("{}  {}", record.short_id, record.title).as_str()))
+        .map(|(_, record)| StandardListViewItem::from(issue_row_text(record, is_showing_all).as_str()))
         .collect();
-    let pending_count = pending_issues.len();
-    *context.listed_issues.borrow_mut() = pending_issues;
+    let pending_count = listed_issues
+        .iter()
+        .filter(|(_, record)| record.status == IssueStatus::Pending)
+        .count();
+    let selected_position = keep_issue_id
+        .and_then(|issue_id| listed_issues.iter().position(|(listed_id, _)| listed_id == issue_id))
+        .unwrap_or(0);
+    let selected_index = if listed_issues.is_empty() {
+        -1
+    } else {
+        i32::try_from(selected_position).unwrap_or(0)
+    };
+    window.set_is_empty(listed_issues.is_empty());
+    window.set_empty_text(empty_text(is_showing_all).into());
+    *context.listed_issues.borrow_mut() = listed_issues;
     window.set_issues(ModelRc::new(VecModel::from(rows)));
     context.set_pending_count(pending_count);
-    let first_index = if pending_count == 0 { -1 } else { 0 };
-    window.set_selected_issue(first_index);
-    show_issue(context, first_index);
+    window.set_selected_issue(selected_index);
+    show_issue(context, selected_index);
 }
 
 fn show_issue(context: &UiContext, issue_index: i32) {
@@ -67,11 +104,7 @@ fn show_issue(context: &UiContext, issue_index: i32) {
         window.set_has_selection(false);
         window.set_prompt_text(SharedString::new());
         window.set_issue_details(SharedString::new());
-        if context.listed_issues.borrow().is_empty() {
-            window.set_issue_heading("No pending issues".into());
-        } else {
-            window.set_issue_heading("Pick an issue".into());
-        }
+        window.set_issue_heading("Pick an issue".into());
         return;
     };
     window.set_has_selection(true);
@@ -106,24 +139,25 @@ fn refresh_prompt(context: &UiContext) {
     }
 }
 
-fn take_action(context: &UiContext, action: Action) {
+fn take_action(context: &UiContext, action: Action, open_claude_in: OpenClaudeIn) {
     let window = &context.issue_window;
     let Some((issue_id, record)) = listed_issue(context, window.get_selected_issue()) else {
         return;
     };
     let edited_prompt = window.get_prompt_text().to_string();
     let note_text = window.get_note_text().to_string();
-    let result = context.watcher.borrow_mut().apply_action(
+    let result = context.watcher.borrow_mut().apply_action_in(
         &issue_id,
         action,
+        open_claude_in,
         Some(edited_prompt.as_str()),
         typed_note(&note_text),
         unix_now(),
     );
     match result {
         Ok(()) => {
-            reload(context);
-            window.set_status_text(done_message(context, action, &record).into());
+            reload(context, Some(issue_id.as_str()));
+            window.set_status_text(done_message(context, action, open_claude_in, &record).into());
         }
         Err(error) => window.set_status_text(error.to_string().into()),
     }
@@ -170,14 +204,33 @@ fn typed_note(note_text: &str) -> Option<&str> {
     Some(note_text.trim()).filter(|note| !note.is_empty())
 }
 
-fn done_message(context: &UiContext, action: Action, record: &IssueRecord) -> String {
-    match action {
-        Action::Later => format!(
+fn done_message(context: &UiContext, action: Action, open_claude_in: OpenClaudeIn, record: &IssueRecord) -> String {
+    match (action, open_claude_in) {
+        (Action::Later, _) => format!(
             "{} snoozed for {} minutes.",
             record.short_id,
             context.watcher.borrow().settings().snooze_minutes
         ),
-        Action::Ignore => format!("{} ignored.", record.short_id),
-        _ => format!("Opened Claude Code for {} in a new terminal window.", record.short_id),
+        (Action::Ignore, _) => format!("{} ignored.", record.short_id),
+        (_, OpenClaudeIn::Terminal) => format!("Opened Claude Code for {} in a new terminal window.", record.short_id),
+        (_, OpenClaudeIn::ClaudeDesktop) => format!(
+            "Opened a new Claude Desktop session for {}. Confirm the folder there, then send the prompt.",
+            record.short_id
+        ),
     }
+}
+
+/// One list row: the short id and title, and in the All assigned view the issue's status after the short id.
+fn issue_row_text(record: &IssueRecord, is_showing_all: bool) -> String {
+    if is_showing_all {
+        return format!("{} ({})  {}", record.short_id, record.status.label(), record.title);
+    }
+    format!("{}  {}", record.short_id, record.title)
+}
+
+fn empty_text(is_showing_all: bool) -> &'static str {
+    if is_showing_all {
+        return "No issues are assigned to you. Bugbell lists them here after it checks Sentry.";
+    }
+    "No new issues. Bugbell will notify you when one is assigned to you."
 }

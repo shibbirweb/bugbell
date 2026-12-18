@@ -16,6 +16,7 @@ use crate::actions::take_issue_action::find_repo_path;
 use crate::config::paths::AppPaths;
 use crate::config::settings::Settings;
 use crate::models::issue::{AppState, Issue, IssueRecord, IssueStatus};
+use crate::services::claude_desktop::DesktopLauncher;
 use crate::services::keychain::{Keychain, SecretStore};
 use crate::services::notifier::Notifier;
 use crate::services::sentry::{IssueSource, SentryClient};
@@ -141,6 +142,7 @@ impl McpTools {
             secret_store,
             notifier: new_issues.clone(),
             launcher: Arc::new(NoTerminal),
+            desktop_launcher: Arc::new(NoTerminal),
         };
         McpTools {
             config_dir,
@@ -368,11 +370,17 @@ impl Notifier for NewIssueCollector {
     }
 }
 
-/// The MCP mode never opens a terminal: Claude works in the session that called the tool.
+/// The MCP mode never opens a terminal or Claude Desktop: Claude works in the session that called the tool.
 struct NoTerminal;
 
 impl Launcher for NoTerminal {
     fn open(&self, _repo_path: &Path, _prompt_file: &Path, _claude_command: &str) -> Result<(), AppError> {
+        Err(AppError::NoTerminal)
+    }
+}
+
+impl DesktopLauncher for NoTerminal {
+    fn open(&self, _repo_path: &Path, _prompt: &str) -> Result<(), AppError> {
         Err(AppError::NoTerminal)
     }
 }

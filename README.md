@@ -40,10 +40,11 @@ to play it step by step.</p>
    opens by itself, so nothing interrupts your work.
 3. When it suits you, choose **Review issues** from the menu bar, pick an issue and an action.
 4. Bugbell writes the prompt to a file and opens Claude Code in a new terminal window, in the repository folder you
-   mapped to that Sentry project.
+   mapped to that Sentry project. Or, if you prefer, it opens a new Claude Code session in Claude Desktop.
 
 On the very first check Bugbell only records the issues already assigned to you, without notifying, so you do not get
-a burst of alerts for old work.
+a burst of alerts for old work. They are still within reach: the Issue window has a **New** and an **All assigned**
+view, and All assigned lists every issue assigned to you, newest first with its status, so you can act on any of them.
 
 ## Actions
 
@@ -57,8 +58,12 @@ a burst of alerts for old work.
 | Later | Snooze the issue; it comes back after the snooze time |
 | Ignore | Hide the issue in Bugbell (nothing changes in Sentry) |
 
-You can edit every prompt before it is sent and add a note. **Copy prompt** puts it on the clipboard instead, and
-**Open in Sentry** opens the issue in your browser.
+You can edit every prompt before it is sent and add a note. **Start in terminal** opens Claude Code in a new terminal
+window. **Open in Claude Desktop** opens a new Claude Code session in Claude Desktop instead, with the
+`claude://code/new` link: Claude Desktop shows the prompt in its composer for you to send, and asks you to confirm the
+repository folder first. Prompts longer than the link allows are shortened in the issue details, never in the safety
+check or the task. The **Open Claude in** setting picks which of the two buttons is the main one. **Copy prompt** puts
+the prompt on the clipboard instead, and **Open in Sentry** opens the issue in your browser.
 
 Every prompt starts with the same safety check: Claude first looks at `git status` and the current branch, and stops
 to ask you before switching branches or editing when there are uncommitted changes or another task's branch is checked
@@ -127,6 +132,7 @@ Bugbell opens Settings on first launch. Later, choose **Settings** from the menu
 | Poll minutes | How often to check Sentry (default 5) |
 | Snooze minutes | How long **Later** hides an issue (default 30) |
 | Claude command | The command that starts Claude Code (default `claude`) |
+| Open Claude in | **Terminal** (default) or **Claude Desktop**: the main button in the Issue window. Claude Desktop shows the prompt for you to send and asks you to confirm the folder |
 | Start at login | Start Bugbell when you log in |
 | Project mapping | One line per Sentry project: `sentry-project = /path/to/repo` |
 
@@ -144,7 +150,7 @@ web-frontend = /path/to/web-frontend
 | Item | What it does |
 |---|---|
 | Status line | "Watching, 2 new", "Paused", "Set up in Settings" or the last error |
-| Review issues | Opens the Issue window with the pending issues |
+| Review issues | Opens the Issue window with the new issues; **All assigned** shows every issue assigned to you |
 | Check now | Checks Sentry right away |
 | Pause or Resume | Pause stops all checks until you resume |
 | Settings | Opens Settings |

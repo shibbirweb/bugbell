@@ -1,14 +1,17 @@
-use slint::{ComponentHandle, SharedString};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::actions::check_connection::{check_connection, connection_message};
 use crate::actions::settings_form::{
-    SettingsForm, form_from_settings, missing_repo_folders, settings_from_form, token_to_save,
+    SettingsForm, form_from_settings, missing_repo_folders, open_claude_in_at, open_claude_in_index,
+    open_claude_in_labels, settings_from_form, token_to_save,
 };
 use crate::jobs::check_assignments::PollCommand;
 use crate::ui::{SettingsWindow, UiContext, with_context};
 
 pub fn wire(context: &UiContext) {
     let window = &context.settings_window;
+    let choice_labels: Vec<SharedString> = open_claude_in_labels().into_iter().map(SharedString::from).collect();
+    window.set_open_claude_in_labels(ModelRc::new(VecModel::from(choice_labels)));
     window.on_save(|| with_context(save));
     window.on_test_connection(|| with_context(test_connection));
     window.on_remove_token(|| with_context(remove_token));
@@ -31,6 +34,7 @@ pub fn open(context: &UiContext) {
     window.set_poll_minutes(form.poll_minutes);
     window.set_snooze_minutes(form.snooze_minutes);
     window.set_claude_command(form.claude_command.into());
+    window.set_open_claude_in_index(open_claude_in_index(form.open_claude_in));
     window.set_start_at_login(form.start_at_login);
     window.set_mapping_text(form.mapping_text.into());
     window.set_status_text(SharedString::new());
@@ -127,6 +131,7 @@ fn read_form(window: &SettingsWindow) -> SettingsForm {
         poll_minutes: window.get_poll_minutes(),
         snooze_minutes: window.get_snooze_minutes(),
         claude_command: window.get_claude_command().to_string(),
+        open_claude_in: open_claude_in_at(window.get_open_claude_in_index()),
         start_at_login: window.get_start_at_login(),
         mapping_text: window.get_mapping_text().to_string(),
     }

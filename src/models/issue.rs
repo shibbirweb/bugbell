@@ -35,6 +35,18 @@ pub enum IssueStatus {
     Handled,
 }
 
+impl IssueStatus {
+    /// The short label the Issue window shows next to an issue in the All assigned view.
+    pub fn label(self) -> &'static str {
+        match self {
+            IssueStatus::Pending => "new",
+            IssueStatus::Snoozed => "snoozed",
+            IssueStatus::Ignored => "ignored",
+            IssueStatus::Handled => "handled",
+        }
+    }
+}
+
 /// What the app remembers about one assigned issue between polls.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -121,6 +133,35 @@ impl AppState {
                 .then_with(|| left.0.cmp(right.0))
         });
         pending
+    }
+
+    /// Every issue still assigned, whatever its status, newest first by when the app first saw it, then by the
+    /// higher Sentry issue id (newer issues get higher ids).
+    pub fn assigned_issues(&self) -> Vec<(&str, &IssueRecord)> {
+        let mut assigned: Vec<(&str, &IssueRecord)> = self
+            .issues
+            .iter()
+            .map(|(issue_id, record)| (issue_id.as_str(), record))
+            .collect();
+        assigned.sort_by(|left, right| {
+            right
+                .1
+                .first_seen_by_app
+                .cmp(&left.1.first_seen_by_app)
+                .then_with(|| compare_issue_ids(right.0, left.0))
+        });
+        assigned
+    }
+}
+
+/// Sentry issue ids are numbers sent as strings, so `"10"` is above `"9"`; ids that are not numbers compare as text
+/// and are above every number.
+fn compare_issue_ids(left: &str, right: &str) -> std::cmp::Ordering {
+    match (left.parse::<u64>(), right.parse::<u64>()) {
+        (Ok(left_number), Ok(right_number)) => left_number.cmp(&right_number),
+        (Ok(_), Err(_)) => std::cmp::Ordering::Less,
+        (Err(_), Ok(_)) => std::cmp::Ordering::Greater,
+        (Err(_), Err(_)) => left.cmp(right),
     }
 }
 

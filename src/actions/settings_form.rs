@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use crate::config::settings::{Settings, format_project_mappings, parse_project_mappings};
+use crate::config::settings::{OpenClaudeIn, Settings, format_project_mappings, parse_project_mappings};
 use crate::support::errors::AppError;
 
 /// The Settings window's fields as the user typed them. The token is not part of it: it goes to the keychain.
@@ -11,6 +11,7 @@ pub struct SettingsForm {
     pub poll_minutes: i32,
     pub snooze_minutes: i32,
     pub claude_command: String,
+    pub open_claude_in: OpenClaudeIn,
     pub start_at_login: bool,
     pub mapping_text: String,
 }
@@ -22,6 +23,7 @@ pub fn form_from_settings(settings: &Settings) -> SettingsForm {
         poll_minutes: i32::try_from(settings.poll_minutes).unwrap_or(i32::MAX),
         snooze_minutes: i32::try_from(settings.snooze_minutes).unwrap_or(i32::MAX),
         claude_command: settings.claude_command.clone(),
+        open_claude_in: settings.open_claude_in,
         start_at_login: settings.start_at_login,
         mapping_text: format_project_mappings(&settings.projects),
     }
@@ -56,9 +58,32 @@ pub fn settings_from_form(form: &SettingsForm) -> Result<Settings, AppError> {
         poll_minutes: at_least_one_minute(form.poll_minutes),
         snooze_minutes: at_least_one_minute(form.snooze_minutes),
         claude_command: claude_command.to_string(),
+        open_claude_in: form.open_claude_in,
         start_at_login: form.start_at_login,
         projects,
     })
+}
+
+/// The Open Claude in choices in the order the Settings window lists them.
+pub fn open_claude_in_labels() -> Vec<&'static str> {
+    OpenClaudeIn::all().into_iter().map(OpenClaudeIn::label).collect()
+}
+
+/// The list position of a choice, for the Settings window.
+pub fn open_claude_in_index(open_claude_in: OpenClaudeIn) -> i32 {
+    OpenClaudeIn::all()
+        .into_iter()
+        .position(|choice| choice == open_claude_in)
+        .and_then(|position| i32::try_from(position).ok())
+        .unwrap_or(0)
+}
+
+/// The choice at a list position; a position outside the list means the terminal.
+pub fn open_claude_in_at(choice_index: i32) -> OpenClaudeIn {
+    usize::try_from(choice_index)
+        .ok()
+        .and_then(|position| OpenClaudeIn::all().get(position).copied())
+        .unwrap_or_default()
 }
 
 /// The token field is empty unless the user typed a new token; only then is the keychain written.

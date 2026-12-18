@@ -2,9 +2,10 @@ use std::fs;
 use std::path::PathBuf;
 
 use app::actions::settings_form::{
-    SettingsForm, form_from_settings, missing_repo_folders, settings_from_form, token_to_save,
+    SettingsForm, form_from_settings, missing_repo_folders, open_claude_in_at, open_claude_in_index,
+    open_claude_in_labels, settings_from_form, token_to_save,
 };
-use app::config::settings::{ProjectMapping, Settings};
+use app::config::settings::{OpenClaudeIn, ProjectMapping, Settings};
 use app::support::errors::AppError;
 use app::testing::TempDir;
 
@@ -15,6 +16,7 @@ fn filled_form() -> SettingsForm {
         poll_minutes: 10,
         snooze_minutes: 45,
         claude_command: " claude ".to_string(),
+        open_claude_in: OpenClaudeIn::ClaudeDesktop,
         start_at_login: true,
         mapping_text: "web-backend = /path/to/repo\n\n# a comment\napi = /path/to/api".to_string(),
     }
@@ -32,6 +34,7 @@ fn a_filled_form_becomes_trimmed_settings() {
             poll_minutes: 10,
             snooze_minutes: 45,
             claude_command: "claude".to_string(),
+            open_claude_in: OpenClaudeIn::ClaudeDesktop,
             start_at_login: true,
             projects: vec![
                 ProjectMapping {
@@ -141,4 +144,30 @@ fn missing_repo_folders_are_listed() {
     };
 
     assert_eq!(missing_repo_folders(&settings), vec![temp.path().join("gone")]);
+}
+
+#[test]
+fn open_claude_in_is_a_list_of_terminal_and_claude_desktop() {
+    assert_eq!(open_claude_in_labels(), vec!["Terminal", "Claude Desktop"]);
+    assert_eq!(open_claude_in_index(OpenClaudeIn::Terminal), 0);
+    assert_eq!(open_claude_in_index(OpenClaudeIn::ClaudeDesktop), 1);
+    assert_eq!(open_claude_in_at(0), OpenClaudeIn::Terminal);
+    assert_eq!(open_claude_in_at(1), OpenClaudeIn::ClaudeDesktop);
+}
+
+#[test]
+fn an_unknown_open_claude_in_position_means_the_terminal() {
+    assert_eq!(open_claude_in_at(-1), OpenClaudeIn::Terminal);
+    assert_eq!(open_claude_in_at(7), OpenClaudeIn::Terminal);
+}
+
+#[test]
+fn a_new_form_keeps_the_terminal_default() {
+    let form = form_from_settings(&Settings::default());
+
+    assert_eq!(form.open_claude_in, OpenClaudeIn::Terminal);
+    assert_eq!(
+        settings_from_form(&form).unwrap().open_claude_in,
+        OpenClaudeIn::Terminal
+    );
 }

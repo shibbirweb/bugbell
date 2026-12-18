@@ -15,8 +15,19 @@ pub struct Settings {
     pub poll_minutes: u32,
     pub snooze_minutes: u32,
     pub claude_command: String,
+    pub open_claude_in: OpenClaudeIn,
     pub start_at_login: bool,
     pub projects: Vec<ProjectMapping>,
+}
+
+/// Where the primary button of the Issue window opens Claude Code: a new terminal window or a new Claude Desktop
+/// session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OpenClaudeIn {
+    #[default]
+    Terminal,
+    ClaudeDesktop,
 }
 
 /// One Sentry project and the local repo folder Claude Code opens for its issues.
@@ -35,6 +46,7 @@ impl Default for Settings {
             poll_minutes: 5,
             snooze_minutes: 30,
             claude_command: "claude".to_string(),
+            open_claude_in: OpenClaudeIn::Terminal,
             start_at_login: false,
             projects: Vec::new(),
         }
@@ -48,6 +60,19 @@ impl Settings {
 
     pub fn save(&self, config_dir: &Path) -> Result<(), AppError> {
         write_json_atomic(&config_dir.join("settings.json"), self)
+    }
+}
+
+impl OpenClaudeIn {
+    pub fn all() -> [OpenClaudeIn; 2] {
+        [OpenClaudeIn::Terminal, OpenClaudeIn::ClaudeDesktop]
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            OpenClaudeIn::Terminal => "Terminal",
+            OpenClaudeIn::ClaudeDesktop => "Claude Desktop",
+        }
     }
 }
 

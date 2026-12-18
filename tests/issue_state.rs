@@ -104,6 +104,63 @@ fn pending_issues_are_only_pending_and_oldest_first() {
 }
 
 #[test]
+fn assigned_issues_are_every_status_and_newest_first() {
+    let state = state_with(&[
+        ("a", IssueStatus::Pending, 300),
+        ("b", IssueStatus::Handled, 50),
+        ("c", IssueStatus::Ignored, 100),
+        ("d", IssueStatus::Snoozed, 400),
+    ]);
+
+    let assigned_ids: Vec<&str> = state
+        .assigned_issues()
+        .into_iter()
+        .map(|(issue_id, _)| issue_id)
+        .collect();
+
+    assert_eq!(assigned_ids, vec!["d", "a", "c", "b"]);
+}
+
+#[test]
+fn assigned_issues_seen_together_put_the_higher_sentry_id_first() {
+    let state = state_with(&[
+        ("9", IssueStatus::Handled, 100),
+        ("10", IssueStatus::Handled, 100),
+        ("100", IssueStatus::Handled, 100),
+        ("x", IssueStatus::Handled, 100),
+        ("11", IssueStatus::Pending, 200),
+    ]);
+
+    let assigned_ids: Vec<&str> = state
+        .assigned_issues()
+        .into_iter()
+        .map(|(issue_id, _)| issue_id)
+        .collect();
+
+    assert_eq!(assigned_ids, vec!["11", "x", "100", "10", "9"]);
+}
+
+#[test]
+fn assigned_issues_is_empty_for_an_empty_state() {
+    assert!(AppState::default().assigned_issues().is_empty());
+}
+
+#[test]
+fn status_labels_match_the_all_assigned_view() {
+    let labels: Vec<&str> = [
+        IssueStatus::Pending,
+        IssueStatus::Snoozed,
+        IssueStatus::Ignored,
+        IssueStatus::Handled,
+    ]
+    .into_iter()
+    .map(IssueStatus::label)
+    .collect();
+
+    assert_eq!(labels, vec!["new", "snoozed", "ignored", "handled"]);
+}
+
+#[test]
 fn action_labels_match_the_issue_window() {
     let labels: Vec<&str> = Action::all().into_iter().map(Action::label).collect();
 

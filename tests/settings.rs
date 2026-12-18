@@ -2,7 +2,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use app::config::paths::AppPaths;
-use app::config::settings::{ProjectMapping, Settings, format_project_mappings, parse_project_mappings};
+use app::config::settings::{OpenClaudeIn, ProjectMapping, Settings, format_project_mappings, parse_project_mappings};
 use app::support::errors::AppError;
 use app::testing::TempDir;
 
@@ -29,6 +29,7 @@ fn default_settings_match_the_documented_values() {
     assert_eq!(settings.poll_minutes, 5);
     assert_eq!(settings.snooze_minutes, 30);
     assert_eq!(settings.claude_command, "claude");
+    assert_eq!(settings.open_claude_in, OpenClaudeIn::Terminal);
     assert!(!settings.start_at_login);
     assert!(settings.projects.is_empty());
 }
@@ -69,6 +70,7 @@ fn settings_file_uses_the_documented_format() {
             "poll_minutes": 5,
             "snooze_minutes": 30,
             "claude_command": "claude",
+            "open_claude_in": "terminal",
             "start_at_login": false,
             "projects": [
                 { "sentry_project": "web-backend", "repo_path": "/path/to/repo" },
@@ -100,6 +102,43 @@ fn settings_file_with_missing_keys_fills_in_the_defaults() {
             ..Settings::default()
         }
     );
+}
+
+#[test]
+fn a_settings_file_from_before_open_claude_in_opens_claude_in_the_terminal() {
+    let config_dir = TempDir::new("settings-open-claude-in-missing");
+    fs::write(
+        config_dir.path().join("settings.json"),
+        r#"{"org_slug": "acme", "claude_command": "claude", "start_at_login": true, "projects": []}"#,
+    )
+    .unwrap();
+
+    let loaded = Settings::load(config_dir.path()).unwrap();
+
+    assert_eq!(loaded.open_claude_in, OpenClaudeIn::Terminal);
+    assert!(loaded.start_at_login);
+}
+
+#[test]
+fn claude_desktop_is_saved_as_claude_desktop_and_loads_back() {
+    let config_dir = TempDir::new("settings-open-claude-in-desktop");
+    let settings = Settings {
+        open_claude_in: OpenClaudeIn::ClaudeDesktop,
+        ..Settings::default()
+    };
+
+    settings.save(config_dir.path()).unwrap();
+    let saved_text = fs::read_to_string(config_dir.path().join("settings.json")).unwrap();
+
+    assert!(saved_text.contains(r#""open_claude_in": "claude_desktop""#));
+    assert_eq!(Settings::load(config_dir.path()).unwrap(), settings);
+}
+
+#[test]
+fn open_claude_in_choices_are_terminal_then_claude_desktop() {
+    let labels: Vec<&str> = OpenClaudeIn::all().into_iter().map(OpenClaudeIn::label).collect();
+
+    assert_eq!(labels, vec!["Terminal", "Claude Desktop"]);
 }
 
 #[test]

@@ -3,17 +3,20 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use app::actions::build_prompt::action_instructions;
-use app::config::settings::{ProjectMapping, Settings};
+use app::config::settings::{OpenClaudeIn, ProjectMapping, Settings};
 use app::models::issue::{AppState, IssueStatus};
 use app::services::watcher::{PollOutcome, Watcher, WatcherServices, fetch_assignments};
 use app::support::action::Action;
 use app::support::errors::AppError;
-use app::testing::{FakeIssueSource, FakeLauncher, FakeNotifier, FakeSecretStore, TempDir, sample_issue};
+use app::testing::{
+    FakeDesktopLauncher, FakeIssueSource, FakeLauncher, FakeNotifier, FakeSecretStore, TempDir, sample_issue,
+};
 
 struct Setup {
     temp: TempDir,
     notifier: Arc<FakeNotifier>,
     launcher: Arc<FakeLauncher>,
+    desktop_launcher: Arc<FakeDesktopLauncher>,
     watcher: Watcher,
 }
 
@@ -23,15 +26,35 @@ impl Setup {
     }
 
     fn with_fakes(label: &str, notifier: FakeNotifier, launcher: FakeLauncher) -> Setup {
+        Setup::with_all_fakes(label, notifier, launcher, FakeDesktopLauncher::default())
+    }
+
+    fn with_desktop_launcher(label: &str, desktop_launcher: FakeDesktopLauncher) -> Setup {
+        Setup::with_all_fakes(
+            label,
+            FakeNotifier::default(),
+            FakeLauncher::default(),
+            desktop_launcher,
+        )
+    }
+
+    fn with_all_fakes(
+        label: &str,
+        notifier: FakeNotifier,
+        launcher: FakeLauncher,
+        desktop_launcher: FakeDesktopLauncher,
+    ) -> Setup {
         let temp = TempDir::new(label);
         fs::create_dir_all(temp.path().join("repo")).unwrap();
         let notifier = Arc::new(notifier);
         let launcher = Arc::new(launcher);
+        let desktop_launcher = Arc::new(desktop_launcher);
         let services = WatcherServices {
             issue_source: Arc::new(FakeIssueSource::default()),
             secret_store: Arc::new(FakeSecretStore::default()),
             notifier: notifier.clone(),
             launcher: launcher.clone(),
+            desktop_launcher: desktop_launcher.clone(),
         };
         let settings = Settings {
             org_slug: "acme".to_string(),
@@ -46,6 +69,7 @@ impl Setup {
             temp,
             notifier,
             launcher,
+            desktop_launcher,
             watcher,
         }
     }
@@ -78,6 +102,10 @@ impl Setup {
 
     fn launch_count(&self) -> usize {
         self.launcher.launches.lock().unwrap().len()
+    }
+
+    fn desktop_launches(&self) -> Vec<(PathBuf, String)> {
+        self.desktop_launcher.launches.lock().unwrap().clone()
     }
 
     /// Baselines with issue 1, then a second poll brings issue 2 as pending.
@@ -430,6 +458,7 @@ fn prompt_before_any_fetch_in_this_run_comes_from_the_saved_state() {
             secret_store: Arc::new(FakeSecretStore::default()),
             notifier: Arc::new(FakeNotifier::default()),
             launcher: Arc::new(FakeLauncher::default()),
+            desktop_launcher: Arc::new(FakeDesktopLauncher::default()),
         },
     );
 
@@ -490,4 +519,165 @@ fn pending_issues_is_empty_before_the_first_poll() {
     let setup = Setup::new("watcher-pending-empty");
 
     assert_eq!(setup.watcher.pending_issues(), Ok(Vec::new()));
+}
+
+#[test]
+fn claude_desktop_gets_the_prompt_and_the_repo_and_the_issue_is_handled() {
+    for action in Action::all().into_iter().filter(|action| action.is_launch()) {
+        let mut setup = Setup::new("watcher-desktop").with_pending_issue_two();
+
+        setup
+            .watcher
+            .apply_action_in("2", action, OpenClaudeIn::ClaudeDesktop, None, None, 1_000)
+            .unwrap();
+
+        let desktop_launches = setup.desktop_launches();
+        assert_eq!(desktop_launches.len(), 1, "{action:?}");
+        let (repo_path, prompt) = &desktop_launches[0];
+        assert_eq!(repo_path, &setup.repo_dir());
+        assert!(prompt.starts_with("Sentry issue WEB-2"));
+        assert!(prompt.contains(action_instructions(action).unwrap()), "{action:?}");
+        assert_eq!(setup.launch_count(), 0);
+        assert!(setup.prompt_files().is_empty());
+        assert_eq!(setup.state().issues["2"].status, IssueStatus::Handled);
+    }
+}
+
+#[test]
+fn terminal_in_apply_action_in_works_like_apply_action() {
+    let mut setup = Setup::new("watcher-terminal-in").with_pending_issue_two();
+
+    setup
+        .watcher
+        .apply_action_in("2", Action::Fix, OpenClaudeIn::Terminal, None, None, 1_000)
+        .unwrap();
+
+    assert_eq!(setup.launch_count(), 1);
+    assert!(setup.desktop_launches().is_empty());
+    assert_eq!(
+        setup.prompt_files(),
+        vec![setup.data_dir().join("prompts").join("WEB-2-1000.md")]
+    );
+    assert_eq!(setup.state().issues["2"].status, IssueStatus::Handled);
+}
+
+#[test]
+fn claude_desktop_gets_the_edited_prompt_with_the_note() {
+    let mut setup = Setup::new("watcher-desktop-edited").with_pending_issue_two();
+
+    setup
+        .watcher
+        .apply_action_in(
+            "2",
+            Action::Fix,
+            OpenClaudeIn::ClaudeDesktop,
+            Some("My own words."),
+            Some("Be brief."),
+            1_000,
+        )
+        .unwrap();
+
+    assert_eq!(
+        setup.desktop_launches(),
+        vec![(
+            setup.repo_dir(),
+            "My own words.\n\nNote from me:\nBe brief.".to_string()
+        )]
+    );
+}
+
+#[test]
+fn failed_claude_desktop_launch_leaves_the_issue_pending() {
+    let desktop_launcher = FakeDesktopLauncher {
+        fail_with: Some(AppError::LaunchFailed {
+            program: "open".to_string(),
+            message: "broken".to_string(),
+        }),
+        ..FakeDesktopLauncher::default()
+    };
+    let mut setup = Setup::with_desktop_launcher("watcher-desktop-fails", desktop_launcher).with_pending_issue_two();
+    let state_before = setup.state_file_text();
+
+    let result = setup
+        .watcher
+        .apply_action_in("2", Action::Fix, OpenClaudeIn::ClaudeDesktop, None, None, 1_000);
+
+    assert!(matches!(result, Err(AppError::LaunchFailed { .. })));
+    assert_eq!(setup.state_file_text(), state_before);
+    assert_eq!(setup.state().issues["2"].status, IssueStatus::Pending);
+}
+
+#[test]
+fn later_and_ignore_open_nothing_whatever_the_target() {
+    let mut setup = Setup::new("watcher-desktop-later").with_pending_issue_two();
+
+    setup
+        .watcher
+        .apply_action_in("2", Action::Later, OpenClaudeIn::ClaudeDesktop, None, None, 1_000)
+        .unwrap();
+
+    assert_eq!(setup.state().issues["2"].status, IssueStatus::Snoozed);
+    assert!(setup.desktop_launches().is_empty());
+    assert_eq!(setup.launch_count(), 0);
+}
+
+#[test]
+fn assigned_issues_lists_every_status_newest_first() {
+    let mut setup = Setup::new("watcher-assigned-list").with_pending_issue_two();
+    setup
+        .watcher
+        .apply_poll(Ok(vec![sample_issue("1"), sample_issue("2"), sample_issue("3")]), 300);
+    setup
+        .watcher
+        .apply_action("3", Action::Ignore, None, None, 400)
+        .unwrap();
+
+    let assigned: Vec<(String, IssueStatus)> = setup
+        .watcher
+        .assigned_issues()
+        .unwrap()
+        .into_iter()
+        .map(|(issue_id, record)| {
+            assert_eq!(record.short_id, format!("WEB-{issue_id}"));
+            (issue_id, record.status)
+        })
+        .collect();
+
+    assert_eq!(
+        assigned,
+        vec![
+            ("3".to_string(), IssueStatus::Ignored),
+            ("2".to_string(), IssueStatus::Pending),
+            ("1".to_string(), IssueStatus::Handled),
+        ]
+    );
+}
+
+#[test]
+fn an_issue_recorded_on_the_first_check_can_be_opened_from_all_assigned() {
+    let mut setup = Setup::new("watcher-assigned-open");
+    setup.watcher.apply_poll(Ok(vec![sample_issue("1")]), 100);
+    assert_eq!(setup.watcher.pending_issues(), Ok(Vec::new()));
+
+    setup
+        .watcher
+        .apply_action_in(
+            "1",
+            Action::InvestigatePlan,
+            OpenClaudeIn::ClaudeDesktop,
+            None,
+            None,
+            200,
+        )
+        .unwrap();
+
+    assert_eq!(setup.desktop_launches().len(), 1);
+    assert_eq!(setup.state().issues["1"].status, IssueStatus::Handled);
+}
+
+#[test]
+fn assigned_issues_is_empty_before_the_first_poll() {
+    let setup = Setup::new("watcher-assigned-empty");
+
+    assert_eq!(setup.watcher.assigned_issues(), Ok(Vec::new()));
 }

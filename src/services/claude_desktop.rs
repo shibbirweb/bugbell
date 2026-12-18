@@ -1,0 +1,130 @@
+use std::fmt::Write;
+use std::path::Path;
+use std::process::Command;
+
+use crate::actions::build_prompt::safety_rules;
+use crate::services::terminal::CommandSpec;
+use crate::support::errors::AppError;
+
+/// Opens a new Claude Code session in Claude Desktop with the prompt filled in: the system opener in the app, a
+/// recorder in tests.
+pub trait DesktopLauncher {
+    fn open(&self, repo_path: &Path, prompt: &str) -> Result<(), AppError>;
+}
+
+/// The system whose opener hands the `claude://` link to Claude Desktop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DesktopOs {
+    MacOs,
+    Windows,
+    Linux,
+}
+
+/// Hands a `claude://code/new` link to the system opener, which starts Claude Desktop if it is not running.
+pub struct ClaudeDesktop {
+    desktop_os: DesktopOs,
+}
+
+impl ClaudeDesktop {
+    pub fn new(desktop_os: DesktopOs) -> ClaudeDesktop {
+        ClaudeDesktop { desktop_os }
+    }
+
+    pub fn for_this_os() -> ClaudeDesktop {
+        if cfg!(target_os = "macos") {
+            return ClaudeDesktop::new(DesktopOs::MacOs);
+        }
+        if cfg!(target_os = "windows") {
+            return ClaudeDesktop::new(DesktopOs::Windows);
+        }
+        ClaudeDesktop::new(DesktopOs::Linux)
+    }
+}
+
+impl DesktopLauncher for ClaudeDesktop {
+    fn open(&self, repo_path: &Path, prompt: &str) -> Result<(), AppError> {
+        if !repo_path.is_dir() {
+            return Err(AppError::RepoFolderMissing {
+                repo_path: repo_path.to_path_buf(),
+            });
+        }
+        let command_spec = desktop_open_command(self.desktop_os, &desktop_link(prompt, repo_path));
+        let mut child = Command::new(&command_spec.program)
+            .args(&command_spec.args)
+            .spawn()
+            .map_err(|error| AppError::LaunchFailed {
+                program: command_spec.program.clone(),
+                message: error.to_string(),
+            })?;
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+        Ok(())
+    }
+}
+
+/// The documented Claude Desktop link for a new Claude Code session: `claude://code/new?q=<prompt>&folder=<repo>`,
+/// both values URL-encoded. Claude Desktop cuts `q` at about 14,000 characters, so a longer prompt is shortened
+/// first.
+pub fn desktop_link(prompt: &str, repo_path: &Path) -> String {
+    let max_prompt_chars = 13_000;
+    format!(
+        "claude://code/new?q={}&folder={}",
+        url_encode(&shorten_prompt(prompt, max_prompt_chars)),
+        url_encode(&repo_path.display().to_string()),
+    )
+}
+
+/// Fits a prompt into `max_chars` characters. A longer prompt keeps the safety block and everything after it (the
+/// task and the note) whole and cuts the issue details before it short; a prompt without the safety block is cut at
+/// the end.
+pub fn shorten_prompt(prompt: &str, max_chars: usize) -> String {
+    if prompt.chars().count() <= max_chars {
+        return prompt.to_string();
+    }
+    let Some(safety_start) = prompt.find(safety_rules()) else {
+        return first_chars(prompt, max_chars);
+    };
+    let (issue_details, kept_part) = prompt.split_at(safety_start);
+    let shortened_marker =
+        "\n[Issue details shortened to fit the Claude Desktop link. Read the full issue in Sentry.]\n\n";
+    let details_budget = max_chars.saturating_sub(kept_part.chars().count() + shortened_marker.chars().count());
+    if details_budget == 0 {
+        return first_chars(kept_part, max_chars);
+    }
+    format!(
+        "{}{shortened_marker}{kept_part}",
+        first_chars(issue_details, details_budget).trim_end()
+    )
+}
+
+/// The command that opens a link with the system opener. Windows uses `explorer`, because `cmd /c start` would
+/// split the link at its `&`.
+pub fn desktop_open_command(desktop_os: DesktopOs, link: &str) -> CommandSpec {
+    let program = match desktop_os {
+        DesktopOs::MacOs => "open",
+        DesktopOs::Windows => "explorer",
+        DesktopOs::Linux => "xdg-open",
+    };
+    CommandSpec {
+        program: program.to_string(),
+        args: vec![link.to_string()],
+    }
+}
+
+/// Percent-encodes every byte except the unreserved characters `A-Z a-z 0-9 - . _ ~`, so spaces become `%20`.
+fn url_encode(text: &str) -> String {
+    let mut encoded = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            encoded.push(char::from(byte));
+        } else {
+            let _ = write!(encoded, "%{byte:02X}");
+        }
+    }
+    encoded
+}
+
+fn first_chars(text: &str, char_count: usize) -> String {
+    text.chars().take(char_count).collect()
+}

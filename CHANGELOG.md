@@ -17,3 +17,4 @@ Add a line under `## [Unreleased]` with every user-visible change, in `### Featu
 - Settings window for the Sentry address, organization, token, poll and snooze intervals, the Claude Code command and the project to repository mappings.
 - `bugbell mcp` runs a stdio MCP server over the app's issues (list, get, check now, get a prompt, set a status), plus a Claude Code skill that uses it.
 - Bugbell only reads from Sentry; it never resolves, assigns or edits anything there.
+- Open in Claude Desktop: start a new Claude Code session in Claude Desktop with the prompt filled in, next to Start in terminal, with an Open Claude in setting for the main button; the Issue window also has a New and an All assigned view, so issues assigned before the first check can be acted on, and a friendly message when a list is empty.

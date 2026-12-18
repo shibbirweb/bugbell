@@ -7,6 +7,9 @@ export component IssueWindow inherits Window {
 
     in property <[StandardListViewItem]> issues;
     in-out property <int> selected-issue: -1;
+    in-out property <bool> show-all;
+    in property <bool> is-empty;
+    in property <string> empty-text;
     in property <bool> has-selection;
     in property <string> issue-heading;
     in property <string> issue-details;
@@ -14,117 +17,189 @@ export component IssueWindow inherits Window {
     in-out property <int> selected-action: 0;
     in-out property <string> prompt-text;
     in-out property <string> note-text;
+    in property <bool> prefers-claude-desktop;
     in property <string> status-text;
 
+    callback view-changed();
     callback issue-selected(int);
     callback action-selected(int);
     callback start-in-terminal();
+    callback open-in-claude-desktop();
     callback copy-prompt();
     callback open-in-sentry();
     callback later();
     callback ignore();
 
     HorizontalBox {
-        StandardListView {
+        VerticalLayout {
             width: 280px;
-            model: root.issues;
-            current-item <=> root.selected-issue;
-            current-item-changed(issue-index) => {
-                root.issue-selected(issue-index);
+            spacing: 8px;
+            HorizontalLayout {
+                spacing: 8px;
+                Button {
+                    text: "New";
+                    horizontal-stretch: 1;
+                    primary: !root.show-all;
+                    clicked => {
+                        root.show-all = false;
+                        root.view-changed();
+                    }
+                }
+
+                Button {
+                    text: "All assigned";
+                    horizontal-stretch: 1;
+                    primary: root.show-all;
+                    clicked => {
+                        root.show-all = true;
+                        root.view-changed();
+                    }
+                }
+            }
+
+            StandardListView {
+                vertical-stretch: 1;
+                model: root.issues;
+                current-item <=> root.selected-issue;
+                current-item-changed(issue-index) => {
+                    root.issue-selected(issue-index);
+                }
             }
         }
 
         VerticalBox {
             padding: 0px;
-            Text {
-                text: root.issue-heading;
-                font-weight: 700;
-                wrap: word-wrap;
+            if root.is-empty: VerticalLayout {
+                vertical-stretch: 1;
+                alignment: center;
+                spacing: 12px;
+                Text {
+                    text: root.empty-text;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+
+                if !root.show-all: HorizontalLayout {
+                    alignment: center;
+                    Button {
+                        text: "Show all assigned";
+                        clicked => {
+                            root.show-all = true;
+                            root.view-changed();
+                        }
+                    }
+                }
             }
 
-            Text {
-                text: root.issue-details;
-                wrap: word-wrap;
-            }
-
-            HorizontalLayout {
+            if !root.is-empty: VerticalLayout {
+                vertical-stretch: 1;
                 spacing: 8px;
                 Text {
-                    text: "Action";
-                    vertical-alignment: center;
+                    text: root.issue-heading;
+                    font-weight: 700;
+                    wrap: word-wrap;
                 }
 
-                ComboBox {
-                    horizontal-stretch: 1;
-                    model: root.action-labels;
-                    enabled: root.has-selection;
-                    current-index <=> root.selected-action;
-                    selected(action-label) => {
-                        root.action-selected(self.current-index);
+                Text {
+                    text: root.issue-details;
+                    wrap: word-wrap;
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: "Action";
+                        vertical-alignment: center;
                     }
-                }
-            }
 
-            Text {
-                text: "Prompt, edit it before starting if you like";
-            }
-
-            TextEdit {
-                text <=> root.prompt-text;
-                enabled: root.has-selection;
-                vertical-stretch: 1;
-            }
-
-            LineEdit {
-                text <=> root.note-text;
-                enabled: root.has-selection;
-                placeholder-text: "Optional note added to the end of the prompt";
-            }
-
-            HorizontalLayout {
-                spacing: 8px;
-                Button {
-                    text: "Start in terminal";
-                    primary: true;
-                    enabled: root.has-selection;
-                    clicked => {
-                        root.start-in-terminal();
+                    ComboBox {
+                        horizontal-stretch: 1;
+                        model: root.action-labels;
+                        enabled: root.has-selection;
+                        current-index <=> root.selected-action;
+                        selected(action-label) => {
+                            root.action-selected(self.current-index);
+                        }
                     }
                 }
 
-                Button {
-                    text: "Copy prompt";
+                Text {
+                    text: "Prompt, edit it before starting if you like";
+                }
+
+                TextEdit {
+                    text <=> root.prompt-text;
                     enabled: root.has-selection;
-                    clicked => {
-                        root.copy-prompt();
+                    vertical-stretch: 1;
+                }
+
+                LineEdit {
+                    text <=> root.note-text;
+                    enabled: root.has-selection;
+                    placeholder-text: "Optional note added to the end of the prompt";
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    Button {
+                        text: "Start in terminal";
+                        primary: !root.prefers-claude-desktop;
+                        enabled: root.has-selection;
+                        clicked => {
+                            root.start-in-terminal();
+                        }
+                    }
+
+                    Button {
+                        text: "Open in Claude Desktop";
+                        primary: root.prefers-claude-desktop;
+                        enabled: root.has-selection;
+                        clicked => {
+                            root.open-in-claude-desktop();
+                        }
+                    }
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                    }
+
+                    Button {
+                        text: "Later";
+                        enabled: root.has-selection;
+                        clicked => {
+                            root.later();
+                        }
+                    }
+
+                    Button {
+                        text: "Ignore";
+                        enabled: root.has-selection;
+                        clicked => {
+                            root.ignore();
+                        }
                     }
                 }
 
-                Button {
-                    text: "Open in Sentry";
-                    enabled: root.has-selection;
-                    clicked => {
-                        root.open-in-sentry();
+                HorizontalLayout {
+                    spacing: 8px;
+                    Button {
+                        text: "Copy prompt";
+                        enabled: root.has-selection;
+                        clicked => {
+                            root.copy-prompt();
+                        }
                     }
-                }
 
-                Rectangle {
-                    horizontal-stretch: 1;
-                }
-
-                Button {
-                    text: "Later";
-                    enabled: root.has-selection;
-                    clicked => {
-                        root.later();
+                    Button {
+                        text: "Open in Sentry";
+                        enabled: root.has-selection;
+                        clicked => {
+                            root.open-in-sentry();
+                        }
                     }
-                }
 
-                Button {
-                    text: "Ignore";
-                    enabled: root.has-selection;
-                    clicked => {
-                        root.ignore();
+                    Rectangle {
+                        horizontal-stretch: 1;
                     }
                 }
             }

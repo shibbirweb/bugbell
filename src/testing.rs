@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::config::settings::Settings;
 use crate::models::issue::{Issue, IssueRecord, IssueStatus};
+use crate::services::claude_desktop::DesktopLauncher;
 use crate::services::keychain::SecretStore;
 use crate::services::notifier::Notifier;
 use crate::services::sentry::IssueSource;
@@ -119,6 +120,26 @@ impl Notifier for FakeNotifier {
             return Err(error.clone());
         }
         self.notified.lock().expect("notified lock").push(issues.to_vec());
+        Ok(())
+    }
+}
+
+/// Records every Claude Desktop launch as (repo path, prompt), or fails when `fail_with` is set.
+#[derive(Default)]
+pub struct FakeDesktopLauncher {
+    pub launches: Mutex<Vec<(PathBuf, String)>>,
+    pub fail_with: Option<AppError>,
+}
+
+impl DesktopLauncher for FakeDesktopLauncher {
+    fn open(&self, repo_path: &Path, prompt: &str) -> Result<(), AppError> {
+        if let Some(error) = &self.fail_with {
+            return Err(error.clone());
+        }
+        self.launches
+            .lock()
+            .expect("desktop launches lock")
+            .push((repo_path.to_path_buf(), prompt.to_string()));
         Ok(())
     }
 }

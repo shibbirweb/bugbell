@@ -4,8 +4,9 @@ use std::sync::Arc;
 
 use crate::actions::reconcile_assignments::reconcile;
 use crate::actions::take_issue_action::{IssueActionPlan, plan_issue_action, preview_prompt};
-use crate::config::settings::Settings;
-use crate::models::issue::{AppState, Issue};
+use crate::config::settings::{OpenClaudeIn, Settings};
+use crate::models::issue::{AppState, Issue, IssueRecord};
+use crate::services::claude_desktop::DesktopLauncher;
 use crate::services::keychain::SecretStore;
 use crate::services::notifier::Notifier;
 use crate::services::sentry::IssueSource;
@@ -20,6 +21,7 @@ pub struct WatcherServices {
     pub secret_store: Arc<dyn SecretStore + Send + Sync>,
     pub notifier: Arc<dyn Notifier + Send + Sync>,
     pub launcher: Arc<dyn Launcher + Send + Sync>,
+    pub desktop_launcher: Arc<dyn DesktopLauncher + Send + Sync>,
 }
 
 /// What one poll left behind, for the tray: how many issues wait for the user and the error, if the poll failed.
@@ -118,11 +120,26 @@ impl Watcher {
     }
 
     /// Later and Ignore only update the issue's status. A launch action writes the prompt file, opens Claude Code in
-    /// the mapped repo and marks the issue handled; if any step fails the state is left as it was.
+    /// the mapped repo in a new terminal window and marks the issue handled; if any step fails the state is left as
+    /// it was.
     pub fn apply_action(
         &mut self,
         issue_id: &str,
         action: Action,
+        edited_prompt: Option<&str>,
+        note: Option<&str>,
+        now: i64,
+    ) -> Result<(), AppError> {
+        self.apply_action_in(issue_id, action, OpenClaudeIn::Terminal, edited_prompt, note, now)
+    }
+
+    /// Like `apply_action`, but a launch action opens Claude Code where `open_claude_in` says. Claude Desktop gets
+    /// the prompt in its link, so no prompt file is written for it.
+    pub fn apply_action_in(
+        &mut self,
+        issue_id: &str,
+        action: Action,
+        open_claude_in: OpenClaudeIn,
         edited_prompt: Option<&str>,
         note: Option<&str>,
         now: i64,
@@ -138,11 +155,16 @@ impl Watcher {
                 note,
             )?;
             if let IssueActionPlan::Launch { repo_path, prompt } = plan {
-                let short_id = state.issues[issue_id].short_id.clone();
-                let prompt_file = write_prompt_file(&self.data_dir.join("prompts"), &short_id, &prompt, now)?;
-                self.services
-                    .launcher
-                    .open(&repo_path, &prompt_file, &self.settings.claude_command)?;
+                match open_claude_in {
+                    OpenClaudeIn::Terminal => {
+                        let short_id = state.issues[issue_id].short_id.clone();
+                        let prompt_file = write_prompt_file(&self.data_dir.join("prompts"), &short_id, &prompt, now)?;
+                        self.services
+                            .launcher
+                            .open(&repo_path, &prompt_file, &self.settings.claude_command)?;
+                    }
+                    OpenClaudeIn::ClaudeDesktop => self.services.desktop_launcher.open(&repo_path, &prompt)?,
+                }
             }
             state.mark(issue_id, action, now, self.settings.snooze_minutes)
         })
@@ -161,10 +183,20 @@ impl Watcher {
     }
 
     /// The pending issues with their ids, oldest first, for the Issue window.
-    pub fn pending_issues(&self) -> Result<Vec<(String, crate::models::issue::IssueRecord)>, AppError> {
+    pub fn pending_issues(&self) -> Result<Vec<(String, IssueRecord)>, AppError> {
         let state = AppState::load(&self.data_dir)?;
         Ok(state
             .pending_issues()
+            .into_iter()
+            .map(|(issue_id, record)| (issue_id.to_string(), record.clone()))
+            .collect())
+    }
+
+    /// Every issue still assigned with its id, whatever its status, newest first, for the All assigned view.
+    pub fn assigned_issues(&self) -> Result<Vec<(String, IssueRecord)>, AppError> {
+        let state = AppState::load(&self.data_dir)?;
+        Ok(state
+            .assigned_issues()
             .into_iter()
             .map(|(issue_id, record)| (issue_id.to_string(), record.clone()))
             .collect())
