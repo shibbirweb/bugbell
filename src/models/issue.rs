@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::fs::{self, File, OpenOptions};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -64,6 +65,19 @@ impl AppState {
         write_json_atomic(&data_dir.join("state.json"), self)
     }
 
+    /// Loads the state, applies `change` and saves the result, holding `state.lock` the whole time, so the tray app
+    /// and the MCP process never lose each other's updates. When `change` fails nothing is saved.
+    pub fn with_state<T>(
+        data_dir: &Path,
+        change: impl FnOnce(&mut AppState) -> Result<T, AppError>,
+    ) -> Result<T, AppError> {
+        let _state_lock = lock_state(data_dir)?;
+        let mut state = AppState::load(data_dir)?;
+        let changed = change(&mut state)?;
+        state.save(data_dir)?;
+        Ok(changed)
+    }
+
     /// Later snoozes the issue, Ignore ignores it, and any launch action marks it handled.
     pub fn mark(&mut self, issue_id: &str, action: Action, now: i64, snooze_minutes: u32) -> Result<(), AppError> {
         let Some(record) = self.issues.get_mut(issue_id) else {
@@ -108,4 +122,18 @@ impl AppState {
         });
         pending
     }
+}
+
+/// Blocks until this process holds the exclusive lock on `state.lock`; the lock is released when the file is dropped.
+fn lock_state(data_dir: &Path) -> Result<File, AppError> {
+    fs::create_dir_all(data_dir).map_err(|error| AppError::io(data_dir, &error))?;
+    let lock_path = data_dir.join("state.lock");
+    let lock_file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&lock_path)
+        .map_err(|error| AppError::io(&lock_path, &error))?;
+    lock_file.lock().map_err(|error| AppError::io(&lock_path, &error))?;
+    Ok(lock_file)
 }
