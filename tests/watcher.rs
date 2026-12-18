@@ -459,3 +459,35 @@ fn prompt_preview_is_none_for_later_and_ignore_and_works_without_a_mapping() {
         })
     );
 }
+
+#[test]
+fn pending_issues_lists_only_pending_ones_with_their_ids_oldest_first() {
+    let mut setup = Setup::new("watcher-pending-list").with_pending_issue_two();
+    setup
+        .watcher
+        .apply_poll(Ok(vec![sample_issue("1"), sample_issue("2"), sample_issue("3")]), 300);
+    setup
+        .watcher
+        .apply_action("2", Action::Ignore, None, None, 400)
+        .unwrap();
+
+    let pending_ids: Vec<String> = setup
+        .watcher
+        .pending_issues()
+        .unwrap()
+        .into_iter()
+        .map(|(issue_id, record)| {
+            assert_eq!(record.short_id, format!("WEB-{issue_id}"));
+            issue_id
+        })
+        .collect();
+
+    assert_eq!(pending_ids, vec!["3".to_string()]);
+}
+
+#[test]
+fn pending_issues_is_empty_before_the_first_poll() {
+    let setup = Setup::new("watcher-pending-empty");
+
+    assert_eq!(setup.watcher.pending_issues(), Ok(Vec::new()));
+}

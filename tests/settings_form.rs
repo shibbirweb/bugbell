@@ -1,0 +1,144 @@
+use std::fs;
+use std::path::PathBuf;
+
+use app::actions::settings_form::{
+    SettingsForm, form_from_settings, missing_repo_folders, settings_from_form, token_to_save,
+};
+use app::config::settings::{ProjectMapping, Settings};
+use app::support::errors::AppError;
+use app::testing::TempDir;
+
+fn filled_form() -> SettingsForm {
+    SettingsForm {
+        sentry_base_url: " https://sentry.example/ ".to_string(),
+        org_slug: " acme ".to_string(),
+        poll_minutes: 10,
+        snooze_minutes: 45,
+        claude_command: " claude ".to_string(),
+        start_at_login: true,
+        mapping_text: "web-backend = /path/to/repo\n\n# a comment\napi = /path/to/api".to_string(),
+    }
+}
+
+#[test]
+fn a_filled_form_becomes_trimmed_settings() {
+    let settings = settings_from_form(&filled_form()).unwrap();
+
+    assert_eq!(
+        settings,
+        Settings {
+            sentry_base_url: "https://sentry.example".to_string(),
+            org_slug: "acme".to_string(),
+            poll_minutes: 10,
+            snooze_minutes: 45,
+            claude_command: "claude".to_string(),
+            start_at_login: true,
+            projects: vec![
+                ProjectMapping {
+                    sentry_project: "web-backend".to_string(),
+                    repo_path: PathBuf::from("/path/to/repo"),
+                },
+                ProjectMapping {
+                    sentry_project: "api".to_string(),
+                    repo_path: PathBuf::from("/path/to/api"),
+                },
+            ],
+        }
+    );
+}
+
+#[test]
+fn saved_settings_fill_the_form_and_come_back_unchanged() {
+    let settings = settings_from_form(&filled_form()).unwrap();
+
+    let form = form_from_settings(&settings);
+
+    assert_eq!(form.mapping_text, "web-backend = /path/to/repo\napi = /path/to/api");
+    assert_eq!(settings_from_form(&form), Ok(settings));
+}
+
+#[test]
+fn a_blank_sentry_url_means_sentry_io_and_minutes_are_at_least_one() {
+    let form = SettingsForm {
+        sentry_base_url: "  ".to_string(),
+        poll_minutes: 0,
+        snooze_minutes: -5,
+        ..filled_form()
+    };
+
+    let settings = settings_from_form(&form).unwrap();
+
+    assert_eq!(settings.sentry_base_url, "https://sentry.io");
+    assert_eq!(settings.poll_minutes, 1);
+    assert_eq!(settings.snooze_minutes, 1);
+}
+
+#[test]
+fn a_sentry_url_without_http_is_refused() {
+    let form = SettingsForm {
+        sentry_base_url: "sentry.example".to_string(),
+        ..filled_form()
+    };
+
+    assert_eq!(
+        settings_from_form(&form),
+        Err(AppError::InvalidSetting {
+            setting: "Sentry URL".to_string(),
+            message: "must start with https://".to_string(),
+        })
+    );
+}
+
+#[test]
+fn an_empty_claude_command_is_refused() {
+    let form = SettingsForm {
+        claude_command: " ".to_string(),
+        ..filled_form()
+    };
+
+    assert!(matches!(
+        settings_from_form(&form),
+        Err(AppError::InvalidSetting { setting, .. }) if setting == "Claude command"
+    ));
+}
+
+#[test]
+fn a_bad_mapping_line_names_the_line() {
+    let form = SettingsForm {
+        mapping_text: "web-backend = /path/to/repo\nno equals sign here".to_string(),
+        ..filled_form()
+    };
+
+    let Err(error) = settings_from_form(&form) else {
+        panic!("expected a mapping error");
+    };
+    assert!(error.to_string().starts_with("Projects: line 2:"));
+}
+
+#[test]
+fn only_a_typed_token_is_saved() {
+    assert_eq!(token_to_save(""), None);
+    assert_eq!(token_to_save("   "), None);
+    assert_eq!(token_to_save(" test-token \n"), Some("test-token"));
+}
+
+#[test]
+fn missing_repo_folders_are_listed() {
+    let temp = TempDir::new("settings-form-folders");
+    fs::create_dir_all(temp.path().join("repo")).unwrap();
+    let settings = Settings {
+        projects: vec![
+            ProjectMapping {
+                sentry_project: "web-backend".to_string(),
+                repo_path: temp.path().join("repo"),
+            },
+            ProjectMapping {
+                sentry_project: "api".to_string(),
+                repo_path: temp.path().join("gone"),
+            },
+        ],
+        ..Settings::default()
+    };
+
+    assert_eq!(missing_repo_folders(&settings), vec![temp.path().join("gone")]);
+}

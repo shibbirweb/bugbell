@@ -1,0 +1,47 @@
+use std::process::Command;
+
+use crate::services::terminal::CommandSpec;
+use crate::support::errors::AppError;
+
+/// Opens an issue's Sentry page in the default browser.
+pub fn open_link(link: &str) -> Result<(), AppError> {
+    let command_spec = open_link_command(link)?;
+    let mut child = Command::new(&command_spec.program)
+        .args(&command_spec.args)
+        .spawn()
+        .map_err(|error| AppError::LaunchFailed {
+            program: command_spec.program.clone(),
+            message: error.to_string(),
+        })?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+/// The system opener for a web link. Only `http` and `https` links are opened, so a link from a Sentry response
+/// can never start a program or open a local file.
+pub fn open_link_command(link: &str) -> Result<CommandSpec, AppError> {
+    if !is_web_link(link) {
+        return Err(AppError::InvalidLink { link: link.to_string() });
+    }
+    let program = if cfg!(target_os = "macos") {
+        "open"
+    } else if cfg!(target_os = "windows") {
+        "explorer"
+    } else {
+        "xdg-open"
+    };
+    Ok(CommandSpec {
+        program: program.to_string(),
+        args: vec![link.to_string()],
+    })
+}
+
+pub fn is_web_link(link: &str) -> bool {
+    let has_web_scheme = link.starts_with("https://") || link.starts_with("http://");
+    has_web_scheme
+        && !link
+            .chars()
+            .any(|character| character.is_whitespace() || character.is_control())
+}
