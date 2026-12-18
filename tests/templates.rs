@@ -406,7 +406,7 @@ fn every_placeholder_render_knows_has_a_row_with_its_sample_value() {
             &template,
             &preview_issue(),
             Some(preview_repo_path()),
-            Some(preview_note()),
+            (*name == "note").then(preview_note),
         );
         assert!(
             !rendered.contains(&format!("{{{name}}}")),
