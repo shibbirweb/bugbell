@@ -63,7 +63,8 @@ only in the system keychain (service `bugbell`, account `sentry-token`).
 - A model's enums live in the model's file.
 - Split a module by responsibility, not by line count.
 - Comments almost never, only for a non-obvious why.
-- No documentation files beyond README, CHANGELOG, AGENTS and CLAUDE.
+- No documentation files beyond README, CHANGELOG, AGENTS, CLAUDE, `LICENSE.md`, `THIRD_PARTY_NOTICES.md` and the build
+  plan in `docs/plan/`.
 - `cargo fmt` clean and `cargo clippy --all-targets -- -D warnings` clean.
 - Functions that need the time take `now: i64` (unix seconds) instead of reading the clock.
 
