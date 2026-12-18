@@ -63,7 +63,8 @@ only in the system keychain (service `bugbell`, account `sentry-token`).
 - A model's enums live in the model's file.
 - Split a module by responsibility, not by line count.
 - Comments almost never, only for a non-obvious why.
-- No documentation files beyond README, CHANGELOG, AGENTS and CLAUDE.
+- No documentation files beyond README, CHANGELOG, AGENTS, CLAUDE, `LICENSE.md`, `THIRD_PARTY_NOTICES.md` and the build
+  plan in `docs/plan/`.
 - `cargo fmt` clean and `cargo clippy --all-targets -- -D warnings` clean.
 - Functions that need the time take `now: i64` (unix seconds) instead of reading the clock.
 
@@ -77,6 +78,8 @@ Git and pull requests
   maintainer pushes.
 - Pull request test plans are plain bullet points, no checkboxes.
 - Never the em-dash character anywhere (code, commits, PR text, docs). Use a comma, colon or period.
+- Every user-visible change adds a line under `## [Unreleased]` in `CHANGELOG.md` (`### Features` or `### Fixes`);
+  releases come only from the Release workflow in GitHub Actions, never by hand.
 
 Working
 - Plan first, check the plan, then change code. When something is ambiguous, ask before choosing; never implement a

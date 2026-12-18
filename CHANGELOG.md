@@ -1,0 +1,19 @@
+# Changelog
+
+All notable changes to Bugbell are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+Add a line under `## [Unreleased]` with every user-visible change, in `### Features` or `### Fixes`. The Release workflow turns that section into the next version and uses it as the release notes.
+
+## [Unreleased]
+
+### Features
+
+- Menu bar (tray) app for macOS with a native Slint UI, no Dock icon and an optional start at login.
+- Polls Sentry with your personal read-only token for unresolved issues assigned to you; the token lives only in the system keychain.
+- Notifies once for each newly assigned issue and shows the number of pending issues in the menu bar. The first check only records the issues already assigned, without notifying.
+- Issue window to pick what to do with an issue: verify it is real, reproduce it locally, investigate and plan, fix it, just open a session, later or ignore, with an editable prompt.
+- Opens Claude Code in a new terminal window in the local repository mapped to the issue's Sentry project, with a Copy prompt fallback.
+- Every prompt asks Claude Code to check `git status` and the current branch first, and to stop and ask before switching branches or editing over uncommitted work.
+- Settings window for the Sentry address, organization, token, poll and snooze intervals, the Claude Code command and the project to repository mappings.
+- `bugbell mcp` runs a stdio MCP server over the app's issues (list, get, check now, get a prompt, set a status), plus a Claude Code skill that uses it.
+- Bugbell only reads from Sentry; it never resolves, assigns or edits anything there.

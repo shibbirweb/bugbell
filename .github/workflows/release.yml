@@ -1,0 +1,384 @@
+name: Release
+
+# The only way to release. Add lines under `## [Unreleased]` in CHANGELOG.md as you work, then run
+# this workflow on main and pick patch, minor or major. It bumps the version, turns the Unreleased
+# section into the release notes, commits and tags `chore(release): vX.Y.Z`, builds the macOS zips
+# and publishes the GitHub release. Re-running after a failure finishes the same version: when the
+# tag for the version in Cargo.toml exists but has no release yet, the bump is skipped.
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version bump
+        required: true
+        default: patch
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  prepare:
+    name: bump version and tag
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Check the CHANGELOG.md format
+        run: bash .github/scripts/changelog-section.sh check
+
+      - name: Work out the version
+        id: version
+        env:
+          BUMP: ${{ inputs.bump }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          current_version="$(awk -F '"' '/^\[/ { in_package = ($0 == "[package]") } in_package && /^version = / { print $2; exit }' Cargo.toml)"
+          if ! [[ "$current_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Cargo.toml [package] version is not X.Y.Z: '$current_version'"
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/v$current_version" > /dev/null && ! gh release view "v$current_version" > /dev/null 2>&1; then
+            echo "Tag v$current_version exists but has no release: finishing v$current_version without a bump."
+            {
+              echo "version=$current_version"
+              echo "bumped=false"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          IFS=. read -r major minor patch <<< "$current_version"
+          case "$BUMP" in
+            major)
+              major=$((major + 1))
+              minor=0
+              patch=0
+              ;;
+            minor)
+              minor=$((minor + 1))
+              patch=0
+              ;;
+            patch)
+              patch=$((patch + 1))
+              ;;
+            *)
+              echo "::error::Unknown bump: $BUMP"
+              exit 1
+              ;;
+          esac
+          next_version="$major.$minor.$patch"
+          if git rev-parse -q --verify "refs/tags/v$next_version" > /dev/null; then
+            echo "::error::Tag v$next_version already exists, but Cargo.toml says $current_version."
+            exit 1
+          fi
+          echo "Releasing v$next_version (was $current_version, $BUMP bump)."
+          {
+            echo "version=$next_version"
+            echo "previous_version=$current_version"
+            echo "bumped=true"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Move the Unreleased changes into the new version
+        if: steps.version.outputs.bumped == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: bash .github/scripts/changelog-section.sh release "$VERSION" "$(date -u +%Y-%m-%d)"
+
+      - name: Set the version in Cargo.toml and Cargo.lock
+        if: steps.version.outputs.bumped == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          awk -v version="$VERSION" '
+            /^\[/ { in_package = ($0 == "[package]") }
+            in_package && !done && /^version = / { print "version = \"" version "\""; done = 1; next }
+            { print }
+          ' Cargo.toml > Cargo.toml.tmp
+          mv Cargo.toml.tmp Cargo.toml
+          cargo update --workspace
+          git diff --stat
+
+      - name: Update the download file names in README.md
+        if: steps.version.outputs.bumped == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          PREVIOUS_VERSION: ${{ steps.version.outputs.previous_version }}
+        run: |
+          if [ ! -f README.md ]; then
+            exit 0
+          fi
+          previous_pattern="${PREVIOUS_VERSION//./\\.}"
+          sed -i \
+            -e "s/Bugbell-$previous_pattern-/Bugbell-$VERSION-/g" \
+            -e "s#releases/download/v$previous_pattern/#releases/download/v$VERSION/#g" \
+            README.md
+
+      - name: Commit, tag and push
+        if: steps.version.outputs.bumped == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Cargo.toml Cargo.lock CHANGELOG.md
+          if [ -f README.md ]; then
+            git add README.md
+          fi
+          git commit -m "chore(release): v$VERSION"
+          git tag -a "v$VERSION" -m "v$VERSION"
+          git push --atomic origin HEAD:main "refs/tags/v$VERSION"
+
+  macos:
+    name: build macOS (${{ matrix.arch }})
+    needs: prepare
+    runs-on: macos-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            arch: arm64
+          - target: x86_64-apple-darwin
+            arch: x86_64
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TARGET: ${{ matrix.target }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: v${{ needs.prepare.outputs.version }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Build
+        run: cargo build --release --locked --target "$TARGET"
+
+      - name: Bundle Bugbell.app (ad hoc signed)
+        run: |
+          if [ ! -x scripts/bundle-macos.sh ]; then
+            echo "::error::scripts/bundle-macos.sh is missing or not executable."
+            exit 1
+          fi
+          scripts/bundle-macos.sh "target/$TARGET/release/bugbell"
+          codesign --verify --verbose dist/Bugbell.app
+
+      # Notarization, off until there is a paid Apple Developer account. It needs the repository
+      # secrets APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD (an app-specific password) and the
+      # Developer ID Application certificate as DEVELOPER_ID_P12 (base64) with DEVELOPER_ID_P12_PASSWORD.
+      # The bundle must then be signed with that identity and `--options runtime` instead of ad hoc.
+      # Do the same in the universal job.
+      #
+      # - name: Notarize
+      #   env:
+      #     APPLE_ID: ${{ secrets.APPLE_ID }}
+      #     APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      #     APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+      #   run: |
+      #     ditto -c -k --keepParent dist/Bugbell.app notarize.zip
+      #     xcrun notarytool submit notarize.zip --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
+      #       --password "$APPLE_APP_PASSWORD" --wait
+      #     xcrun stapler staple dist/Bugbell.app
+
+      - name: Zip
+        run: |
+          zip_name="Bugbell-$VERSION-macos-$ARCH.zip"
+          mkdir -p release
+          ditto -c -k --keepParent dist/Bugbell.app "release/$zip_name"
+          (cd release && shasum -a 256 "$zip_name" > "$zip_name.sha256")
+          ls -l release
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-macos-${{ matrix.arch }}
+          path: release/
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: binary-macos-${{ matrix.arch }}
+          path: target/${{ matrix.target }}/release/bugbell
+          if-no-files-found: error
+
+  universal:
+    name: build macOS (universal)
+    needs:
+      - prepare
+      - macos
+    runs-on: macos-latest
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: v${{ needs.prepare.outputs.version }}
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: binary-macos-*
+          path: binaries
+
+      - name: Join the arm64 and x86_64 binaries
+        run: |
+          mkdir -p target/universal-apple-darwin/release
+          lipo -create -output target/universal-apple-darwin/release/bugbell \
+            binaries/binary-macos-arm64/bugbell \
+            binaries/binary-macos-x86_64/bugbell
+          chmod +x target/universal-apple-darwin/release/bugbell
+          lipo -info target/universal-apple-darwin/release/bugbell
+
+      - name: Bundle Bugbell.app (ad hoc signed)
+        run: |
+          if [ ! -x scripts/bundle-macos.sh ]; then
+            echo "::error::scripts/bundle-macos.sh is missing or not executable."
+            exit 1
+          fi
+          scripts/bundle-macos.sh target/universal-apple-darwin/release/bugbell
+          codesign --verify --verbose dist/Bugbell.app
+
+      - name: Zip
+        run: |
+          zip_name="Bugbell-$VERSION-macos-universal.zip"
+          mkdir -p release
+          ditto -c -k --keepParent dist/Bugbell.app "release/$zip_name"
+          (cd release && shasum -a 256 "$zip_name" > "$zip_name.sha256")
+          ls -l release
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-macos-universal
+          path: release/
+          if-no-files-found: error
+
+  # Off until the Windows rollout. To turn it on, delete `if: false` and add `windows` to the
+  # publish job's `needs`. It uploads Bugbell-<version>-windows-x86_64.zip holding bugbell.exe.
+  windows:
+    name: build Windows (off)
+    if: false
+    needs: prepare
+    runs-on: windows-latest
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: v${{ needs.prepare.outputs.version }}
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Zip
+        run: |
+          zip_name="Bugbell-$VERSION-windows-x86_64.zip"
+          mkdir -p release
+          7z a "release/$zip_name" ./target/release/bugbell.exe
+          (cd release && sha256sum "$zip_name" > "$zip_name.sha256")
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-windows-x86_64
+          path: release/
+          if-no-files-found: error
+
+  # Off until the Linux rollout. To turn it on, delete `if: false` and add `linux` to the publish
+  # job's `needs`. It uploads Bugbell-<version>-linux-x86_64.tar.gz; an AppImage or .deb comes later.
+  linux:
+    name: build Linux (off)
+    if: false
+    needs: prepare
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: v${{ needs.prepare.outputs.version }}
+
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libgtk-3-dev libxdo-dev libayatana-appindicator3-dev libdbus-1-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Archive
+        run: |
+          archive_name="Bugbell-$VERSION-linux-x86_64.tar.gz"
+          mkdir -p release
+          tar -czf "release/$archive_name" -C target/release bugbell
+          (cd release && sha256sum "$archive_name" > "$archive_name.sha256")
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-linux-x86_64
+          path: release/
+          if-no-files-found: error
+
+  publish:
+    name: publish the GitHub release
+    needs:
+      - prepare
+      - macos
+      - universal
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: v${{ needs.prepare.outputs.version }}
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          path: release
+          merge-multiple: true
+
+      - name: Release notes from CHANGELOG.md
+        run: bash .github/scripts/changelog-section.sh print "$VERSION" | tee release-notes.md
+
+      - name: Create or update the release
+        run: |
+          release_tag="v$VERSION"
+          ls -l release
+          if gh release view "$release_tag" > /dev/null 2>&1; then
+            gh release upload "$release_tag" release/* --clobber
+            gh release edit "$release_tag" --title "$release_tag" --notes-file release-notes.md
+          else
+            gh release create "$release_tag" release/* --verify-tag --title "$release_tag" --notes-file release-notes.md
+          fi
