@@ -76,10 +76,12 @@ fn list_templates(context: &UiContext, keep_template_id: Option<&str>) {
     show_template(context, selected_index);
 }
 
-/// Fills the form from the saved template; unsaved edits to the one shown before are dropped.
+/// Fills the form from the saved template and remembers its id, so Save, Reset and Delete act on the template the
+/// form shows. Unsaved edits to the one shown before are dropped.
 fn show_template(context: &UiContext, template_index: i32) {
     let window = &context.templates_window;
     let Some(template) = listed_template(context, template_index) else {
+        window.set_shown_template_id(SharedString::new());
         window.set_has_selection(false);
         window.set_name_text(SharedString::new());
         window.set_body_text(SharedString::new());
@@ -87,6 +89,7 @@ fn show_template(context: &UiContext, template_index: i32) {
         window.set_warning_text(SharedString::new());
         return;
     };
+    window.set_shown_template_id(template.id.as_str().into());
     window.set_has_selection(true);
     window.set_is_builtin(template.builtin);
     window.set_name_text(template.name.into());
@@ -110,7 +113,8 @@ fn add_template(context: &UiContext) {
 
 fn save(context: &UiContext) {
     let window = &context.templates_window;
-    let Some(template) = listed_template(context, window.get_selected_template()) else {
+    let Some(template) = shown_template(context) else {
+        window.set_status_text("Pick a template in the list first.".into());
         return;
     };
     let name = window.get_name_text().to_string();
@@ -124,7 +128,8 @@ fn save(context: &UiContext) {
 
 fn reset_to_default(context: &UiContext) {
     let window = &context.templates_window;
-    let Some(template) = listed_template(context, window.get_selected_template()) else {
+    let Some(template) = shown_template(context) else {
+        window.set_status_text("Pick a template in the list first.".into());
         return;
     };
     change_templates(context, "Template reset to its default text.", |templates| {
@@ -135,7 +140,8 @@ fn reset_to_default(context: &UiContext) {
 
 fn delete_template(context: &UiContext) {
     let window = &context.templates_window;
-    let Some(template) = listed_template(context, window.get_selected_template()) else {
+    let Some(template) = shown_template(context) else {
+        window.set_status_text("Pick a template in the list first.".into());
         return;
     };
     change_templates(context, "Template deleted.", |templates| {
@@ -182,6 +188,18 @@ fn copy_variable(context: &UiContext, row_index: i32) {
         Ok(()) => window.set_status_text(format!("Copied {}", row.placeholder).into()),
         Err(error) => window.set_status_text(format!("Cannot copy {}: {error}", row.placeholder).into()),
     }
+}
+
+/// The template whose text the form shows, found by id, whatever row the list has selected.
+fn shown_template(context: &UiContext) -> Option<PromptTemplate> {
+    let shown_template_id = context.templates_window.get_shown_template_id();
+    context
+        .watcher
+        .borrow()
+        .templates()
+        .find(&shown_template_id)
+        .ok()
+        .cloned()
 }
 
 fn listed_template(context: &UiContext, template_index: i32) -> Option<PromptTemplate> {

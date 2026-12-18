@@ -13,6 +13,7 @@ export component TemplatesWindow inherits Window {
 
     in property <[StandardListViewItem]> templates;
     in-out property <int> selected-template: -1;
+    in property <string> shown-template-id;
     in property <bool> can-edit: true;
     in property <bool> has-selection;
     in property <bool> is-builtin;
