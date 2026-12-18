@@ -151,6 +151,16 @@ impl Watcher {
             action,
         )
     }
+
+    /// The pending issues with their ids, oldest first, for the Issue window.
+    pub fn pending_issues(&self) -> Result<Vec<(String, crate::models::issue::IssueRecord)>, AppError> {
+        let state = AppState::load(&self.data_dir)?;
+        Ok(state
+            .pending_issues()
+            .into_iter()
+            .map(|(issue_id, record)| (issue_id.to_string(), record.clone()))
+            .collect())
+    }
 }
 
 /// Reads the token and fetches the assigned issues. With no org slug or no saved token there is nothing to ask

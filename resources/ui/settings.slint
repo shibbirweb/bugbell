@@ -1,0 +1,172 @@
+import { Button, CheckBox, GridBox, LineEdit, SpinBox, TextEdit, VerticalBox } from "std-widgets.slint";
+
+export component SettingsWindow inherits Window {
+    title: "Bugbell Settings";
+    preferred-width: 580px;
+    preferred-height: 600px;
+
+    in-out property <string> sentry-base-url;
+    in-out property <string> org-slug;
+    in-out property <string> token-text;
+    in property <bool> has-token;
+    in-out property <int> poll-minutes: 5;
+    in-out property <int> snooze-minutes: 30;
+    in-out property <string> claude-command;
+    in-out property <bool> start-at-login;
+    in-out property <string> mapping-text;
+    in property <string> status-text;
+    in property <bool> is-testing;
+
+    callback save();
+    callback test-connection();
+    callback remove-token();
+    callback cancel();
+
+    VerticalBox {
+        GridBox {
+            padding: 0px;
+            Row {
+                Text {
+                    text: "Sentry URL";
+                    vertical-alignment: center;
+                }
+
+                LineEdit {
+                    text <=> root.sentry-base-url;
+                    placeholder-text: "https://sentry.io";
+                }
+            }
+
+            Row {
+                Text {
+                    text: "Organization slug";
+                    vertical-alignment: center;
+                }
+
+                LineEdit {
+                    text <=> root.org-slug;
+                    placeholder-text: "acme";
+                }
+            }
+
+            Row {
+                Text {
+                    text: "Personal token";
+                    vertical-alignment: center;
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    LineEdit {
+                        input-type: password;
+                        text <=> root.token-text;
+                        placeholder-text: root.has-token ? "saved" : "a token with event:read";
+                    }
+
+                    Button {
+                        text: "Remove token";
+                        enabled: root.has-token;
+                        clicked => {
+                            root.remove-token();
+                        }
+                    }
+                }
+            }
+
+            Row {
+                Text {
+                    text: "Check every (minutes)";
+                    vertical-alignment: center;
+                }
+
+                SpinBox {
+                    minimum: 1;
+                    maximum: 1440;
+                    value <=> root.poll-minutes;
+                }
+            }
+
+            Row {
+                Text {
+                    text: "Later snoozes for (minutes)";
+                    vertical-alignment: center;
+                }
+
+                SpinBox {
+                    minimum: 1;
+                    maximum: 10080;
+                    value <=> root.snooze-minutes;
+                }
+            }
+
+            Row {
+                Text {
+                    text: "Claude command";
+                    vertical-alignment: center;
+                }
+
+                LineEdit {
+                    text <=> root.claude-command;
+                    placeholder-text: "claude";
+                }
+            }
+
+            Row {
+                Text {
+                    text: "";
+                }
+
+                CheckBox {
+                    text: "Start at login";
+                    checked <=> root.start-at-login;
+                }
+            }
+        }
+
+        Text {
+            text: "Projects, one per line: sentry_project = /path/to/repo";
+        }
+
+        TextEdit {
+            text <=> root.mapping-text;
+            wrap: no-wrap;
+            min-height: 120px;
+            vertical-stretch: 1;
+        }
+
+        Text {
+            text: root.status-text;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            Button {
+                text: root.is-testing ? "Testing..." : "Test connection";
+                enabled: !root.is-testing;
+                clicked => {
+                    root.test-connection();
+                }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+
+            Button {
+                text: "Cancel";
+                clicked => {
+                    root.cancel();
+                }
+            }
+
+            Button {
+                text: "Save";
+                primary: true;
+                clicked => {
+                    root.save();
+                }
+            }
+        }
+    }
+}

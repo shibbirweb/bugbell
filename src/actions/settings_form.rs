@@ -1,0 +1,81 @@
+use std::path::PathBuf;
+
+use crate::config::settings::{Settings, format_project_mappings, parse_project_mappings};
+use crate::support::errors::AppError;
+
+/// The Settings window's fields as the user typed them. The token is not part of it: it goes to the keychain.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SettingsForm {
+    pub sentry_base_url: String,
+    pub org_slug: String,
+    pub poll_minutes: i32,
+    pub snooze_minutes: i32,
+    pub claude_command: String,
+    pub start_at_login: bool,
+    pub mapping_text: String,
+}
+
+pub fn form_from_settings(settings: &Settings) -> SettingsForm {
+    SettingsForm {
+        sentry_base_url: settings.sentry_base_url.clone(),
+        org_slug: settings.org_slug.clone(),
+        poll_minutes: i32::try_from(settings.poll_minutes).unwrap_or(i32::MAX),
+        snooze_minutes: i32::try_from(settings.snooze_minutes).unwrap_or(i32::MAX),
+        claude_command: settings.claude_command.clone(),
+        start_at_login: settings.start_at_login,
+        mapping_text: format_project_mappings(&settings.projects),
+    }
+}
+
+/// Checks the form and turns it into settings. A blank Sentry URL means sentry.io; minutes below 1 become 1.
+pub fn settings_from_form(form: &SettingsForm) -> Result<Settings, AppError> {
+    let mut sentry_base_url = form.sentry_base_url.trim().trim_end_matches('/').to_string();
+    if sentry_base_url.is_empty() {
+        sentry_base_url = Settings::default().sentry_base_url;
+    }
+    if !sentry_base_url.starts_with("https://") && !sentry_base_url.starts_with("http://") {
+        return Err(AppError::InvalidSetting {
+            setting: "Sentry URL".to_string(),
+            message: "must start with https://".to_string(),
+        });
+    }
+    let claude_command = form.claude_command.trim();
+    if claude_command.is_empty() {
+        return Err(AppError::InvalidSetting {
+            setting: "Claude command".to_string(),
+            message: "must not be empty".to_string(),
+        });
+    }
+    let projects = parse_project_mappings(&form.mapping_text).map_err(|error| AppError::InvalidSetting {
+        setting: "Projects".to_string(),
+        message: error.to_string(),
+    })?;
+    Ok(Settings {
+        sentry_base_url,
+        org_slug: form.org_slug.trim().to_string(),
+        poll_minutes: at_least_one_minute(form.poll_minutes),
+        snooze_minutes: at_least_one_minute(form.snooze_minutes),
+        claude_command: claude_command.to_string(),
+        start_at_login: form.start_at_login,
+        projects,
+    })
+}
+
+/// The token field is empty unless the user typed a new token; only then is the keychain written.
+pub fn token_to_save(token_text: &str) -> Option<&str> {
+    Some(token_text.trim()).filter(|token| !token.is_empty())
+}
+
+/// Mapped repo folders that do not exist, so the Settings window can warn before Start in terminal fails.
+pub fn missing_repo_folders(settings: &Settings) -> Vec<PathBuf> {
+    settings
+        .projects
+        .iter()
+        .filter(|mapping| !mapping.repo_path.is_dir())
+        .map(|mapping| mapping.repo_path.clone())
+        .collect()
+}
+
+fn at_least_one_minute(minutes: i32) -> u32 {
+    u32::try_from(minutes.max(1)).unwrap_or(1)
+}

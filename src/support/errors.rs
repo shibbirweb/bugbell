@@ -20,6 +20,9 @@ pub enum AppError {
     SentryStatus { status: u16 },
     SentryNetwork { message: String },
     SentryResponse { message: String },
+    Keychain { message: String },
+    InvalidSetting { setting: String, message: String },
+    InvalidLink { link: String },
 }
 
 impl AppError {
@@ -70,6 +73,9 @@ impl fmt::Display for AppError {
             AppError::SentryResponse { message } => {
                 write!(formatter, "Sentry sent a response Bugbell cannot read: {message}")
             }
+            AppError::Keychain { message } => write!(formatter, "keychain error: {message}"),
+            AppError::InvalidSetting { setting, message } => write!(formatter, "{setting}: {message}"),
+            AppError::InvalidLink { link } => write!(formatter, "not a web link: {link}"),
         }
     }
 }

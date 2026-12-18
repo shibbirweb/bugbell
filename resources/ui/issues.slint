@@ -1,0 +1,138 @@
+import { Button, ComboBox, HorizontalBox, LineEdit, StandardListView, TextEdit, VerticalBox } from "std-widgets.slint";
+
+export component IssueWindow inherits Window {
+    title: "Bugbell: assigned issues";
+    preferred-width: 860px;
+    preferred-height: 600px;
+
+    in property <[StandardListViewItem]> issues;
+    in-out property <int> selected-issue: -1;
+    in property <bool> has-selection;
+    in property <string> issue-heading;
+    in property <string> issue-details;
+    in property <[string]> action-labels;
+    in-out property <int> selected-action: 0;
+    in-out property <string> prompt-text;
+    in-out property <string> note-text;
+    in property <string> status-text;
+
+    callback issue-selected(int);
+    callback action-selected(int);
+    callback start-in-terminal();
+    callback copy-prompt();
+    callback open-in-sentry();
+    callback later();
+    callback ignore();
+
+    HorizontalBox {
+        StandardListView {
+            width: 280px;
+            model: root.issues;
+            current-item <=> root.selected-issue;
+            current-item-changed(issue-index) => {
+                root.issue-selected(issue-index);
+            }
+        }
+
+        VerticalBox {
+            padding: 0px;
+            Text {
+                text: root.issue-heading;
+                font-weight: 700;
+                wrap: word-wrap;
+            }
+
+            Text {
+                text: root.issue-details;
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: "Action";
+                    vertical-alignment: center;
+                }
+
+                ComboBox {
+                    horizontal-stretch: 1;
+                    model: root.action-labels;
+                    enabled: root.has-selection;
+                    current-index <=> root.selected-action;
+                    selected(action-label) => {
+                        root.action-selected(self.current-index);
+                    }
+                }
+            }
+
+            Text {
+                text: "Prompt, edit it before starting if you like";
+            }
+
+            TextEdit {
+                text <=> root.prompt-text;
+                enabled: root.has-selection;
+                vertical-stretch: 1;
+            }
+
+            LineEdit {
+                text <=> root.note-text;
+                enabled: root.has-selection;
+                placeholder-text: "Optional note added to the end of the prompt";
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                Button {
+                    text: "Start in terminal";
+                    primary: true;
+                    enabled: root.has-selection;
+                    clicked => {
+                        root.start-in-terminal();
+                    }
+                }
+
+                Button {
+                    text: "Copy prompt";
+                    enabled: root.has-selection;
+                    clicked => {
+                        root.copy-prompt();
+                    }
+                }
+
+                Button {
+                    text: "Open in Sentry";
+                    enabled: root.has-selection;
+                    clicked => {
+                        root.open-in-sentry();
+                    }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+
+                Button {
+                    text: "Later";
+                    enabled: root.has-selection;
+                    clicked => {
+                        root.later();
+                    }
+                }
+
+                Button {
+                    text: "Ignore";
+                    enabled: root.has-selection;
+                    clicked => {
+                        root.ignore();
+                    }
+                }
+            }
+
+            Text {
+                text: root.status-text;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
