@@ -1,0 +1,276 @@
+# bugbell: Bugbell, Sentry assignments to Claude Code
+
+A small cross-platform menu bar (tray) app in Rust with a native Slint UI, plus an MCP server mode and a Claude Code skill so Claude can use it directly. Open source under MIT, released from GitHub (macOS first, Windows and Linux later). It polls Sentry with the user's personal token for unresolved issues assigned to them, shows a notification for each new one, lets the user pick what to do (verify, reproduce, plan, fix, just open, later, ignore) with an editable prompt, and opens Claude Code in a terminal in the mapped local repo. It does not use a Sentry webhook, a Sentry integration or Slack, and it never changes anything in Sentry.
+
+The work is split into 9 short parts. Run each part in its own new session so the context stays small.
+
+## How to start a part
+
+The advisor (the session that wrote this plan, or any session asked to run it) starts each part in a new session by itself, checks it from these files and moves on until the plan is done.
+
+To start a part by hand, start a new session with one line:
+
+```
+Continue bugbell part N from docs/plan/README.md.
+```
+
+The session then:
+
+1. Reads this README (rules, formats, Status, Handoff).
+2. Reads `part-NN-*.md` and only the files that part lists under "Read first".
+3. Does the steps in order, writes results into the shared files, ticks the part in Status and rewrites Handoff.
+4. Stops. It does not start the next part. Its last message starts with `Part N done: <one fact>` or `Part N blocked: <reason>`.
+
+From split-plan-skill a part session needs only its runner checklist, `references/running-a-part.md` in the skill's folder (install with `npx @shibbirweb/split-plan-skill`; the maintainer's local path is in `private.local.md`).
+
+Do the parts in order. A later part depends on an earlier part's result.
+
+## Base
+
+| What | Value | Checked |
+|---|---|---|
+| App folder | `the repository root/`, a git repository on `main` (D20), GitHub `shibbirweb/bugbell` public (D22) | 2026-12-18 |
+| Rust toolchain | `rustc 1.98.1`, `cargo 1.98.1` | 2026-12-18 |
+| macOS build tools | Xcode Command Line Tools at `/Library/Developer/CommandLineTools`. No full Xcode, and none may be installed. | 2026-12-18 |
+| Claude Code CLI | `claude` on PATH | 2026-12-18 |
+| Maintainer's Sentry org, projects and repo folders (manual tests only) | in `docs/plan/private.local.md` (git-ignored, never pushed) | 2026-12-18 |
+| Crate versions (latest on crates.io) | `slint` 1.19.1, `slint-build` 1.19.1, `tray-icon` 0.28.0, `notify-rust` 4.19.0, `keyring` 4.2.0, `ureq` 3.6.0, `serde` 1.0.230, `serde_json` 1.0.157, `directories` 6.0.0, `auto-launch` 0.6.1, `arboard` 3.7.0, `image` 0.25.10 | 2026-12-18 (`cargo search`) |
+
+The maintainer's org, project and folder names (private file) belong in the maintainer's own Settings, never in the app's code, defaults, tests or README.
+
+## Rules for every part
+
+- Code goes in this repository; plan files only in `docs/plan/`. Touch no other repository.
+- Plan files live in the main checkout's `docs/plan/` (D26). A part working in a worktree edits the plan there (`<main checkout>/docs/plan/`), never its worktree's copy; the advisor commits plan changes on `main`. Local-only details (the maintainer's Sentry values, skill folder paths, the private-name list) are in `docs/plan/private.local.md`, which is git-ignored: read it when a step needs them and never copy its contents into a tracked file.
+- The app's code, tests, fixtures and README are generic: no names from the maintainer's employer or private projects, org slugs, project slugs, people or paths (the list is in `private.local.md`). Use placeholders such as `acme`, `web-backend`, `/path/to/repo`. (It may be published later.)
+- Folder layout and style as in "Architecture" below (Laravel Rust style, D18). Logic in `actions/` and `services/`; Slint glue only in `ui/`; real tests for every action and service.
+- The Sentry token is never printed, logged, written to a file, put in a test, or read back into the chat. It lives in the system keychain only. Tests use fake tokens such as `test-token`.
+- The app only reads from Sentry (GET requests). It never resolves, assigns or edits anything.
+- No full Xcode, no Tauri, no web view, no Electron, no npm. Only `cargo` and the Xcode Command Line Tools (`codesign`, `plutil`).
+- Disk space: keep Rust build output small and remove it when done. In `Cargo.toml` set `[profile.dev] debug = "line-tables-only"` and `[profile.dev.package."*"] debug = false`. At the end of every part, after tests and results are recorded, run `cargo clean` in the app folder and record the freed size (`du -sh target` before) in Handoff. Anything a later part needs from a build (the `.app`, release zips) is copied to `dist/` (git-ignored) before cleaning. Never delete `~/.cargo/registry` or anything outside the app folder.
+- Long commands (first `cargo build`, `cargo test` on a cold cache) run in the Terminal panel with its tab linked, not hidden in the background.
+- No subagents. Search and read directly.
+- Git (D20, D22): the repository is a git repository on `main` with the repo-local identity `MD. Shibbir Ahmed <shibbirweb@gmail.com>` (never change the global identity), remote `origin` = the public GitHub repo `shibbirweb/bugbell`. Each part ends with one commit of its own work: `git add -A` and `git commit -m "feat: <part summary>"` (or `fix:`), one line, no Co-Authored-By or AI credit, then pushes its own branch (`git push -u origin <branch>`). Only the advisor merges into `main` and pushes `main`. Never tag, never create a release.
+- Issues: each part has a GitHub issue (Parts table, Issue column). Commits reference their part's issue: `feat:[#N] <summary>` (or `fix:[#N] <summary>`).
+- Parallel parts (D21): work only in your own worktree and branch; commit there, never on `main`, never merge. Shared plan files: re-read README just before writing; tick only your own Status line and add your own block to Handoff headed `Part <n>:` instead of replacing the other part's. New facts use your own id range: part N uses F<N>01 onward (part 3: F301, F302, ...). Run `cargo clean` in your worktree at the end.
+- Keep the laptop light (D22): in a worktree, never run `cargo build`, `cargo test`, `cargo clippy` or `cargo check` locally. Where a part file says to run tests or clippy, push the branch and read GitHub Actions instead (`gh run watch` on the run for your branch, `gh run view <id> --log-failed` on failure), fix, push again. `cargo fmt` is fine locally. A local build is allowed only for a step that needs the user to click or watch the running app (parts 5, 6 step 8, 7), only after CI is green, only when the advisor says no other part is building, and is followed by `cargo clean`.
+- Rust style: `cargo fmt` clean, `cargo clippy --all-targets -- -D warnings` clean, `if` always with braces (Rust requires it), name parameters after the thing they hold (`issue_id`, not `id`).
+- Default every field read from the Sentry JSON so a missing key never errors (`#[serde(default)]`, `Option<T>`).
+- No em-dash characters in any file.
+
+## Architecture
+
+Laravel Rust style layout (D18), modelled on the `laravel/rust` starter and its `writing-laravel-rust-apps` skill (https://laravel.com/rust/docs/structure, read 2026-12-18). Bugbell does not use the Laravel Rust framework itself; it only follows its folders and style.
+
+```
+
+  AGENTS.md, CLAUDE.md      agent rules; CLAUDE.md is only "@AGENTS.md"
+  README.md, LICENSE.md, CHANGELOG.md
+  Cargo.toml                [lib] name = "app" (tests import app::...)
+  build.rs                  slint-build compiles resources/ui/app.slint
+  rustfmt.toml              max_width = 120
+  .github/workflows/        ci.yml, release.yml
+  resources/
+    ui/                     app.slint, settings.slint, issues.slint
+    icons/                  tray and app icons
+    skill/SKILL.md          the Claude Code skill Bugbell ships to users (uses the MCP tools)
+    macos/Info.plist        bundle template
+  scripts/bundle-macos.sh
+  src/
+    main.rs                 dispatch only: no argument runs the tray app, `mcp` runs console/mcp.rs
+    app.rs                  configure(): builds the services and the Watcher, wires them (composition root)
+    lib.rs                  declares the modules
+    config/                 settings.rs (Settings, ProjectMapping, load and save, mapping parser), paths.rs (app data folders)
+    models/                 issue.rs: Issue, IssueStatus, IssueRecord, AppState and the state file load and save
+    actions/                reconcile_assignments.rs, build_prompt.rs, take_issue_action.rs (domain operations, pure where possible)
+    services/               sentry.rs, keychain.rs, notifier.rs, terminal.rs (each with its trait when tests need a fake), watcher.rs
+    jobs/                   check_assignments.rs: the poll thread
+    console/                mcp.rs: the stdio MCP server command
+    ui/                     tray.rs, handlers/settings.rs, handlers/issues.rs (Slint glue, like http/handlers)
+    support/                action.rs (Action enum), errors.rs, json_file.rs (JSON read and atomic write)
+    testing.rs              shared test setup and fakes
+  tests/                    one file per feature: reconcile.rs, issue_state.rs, settings.rs, sentry.rs, prompts.rs, terminal.rs, watcher.rs, mcp.rs
+  dist/                     kept build outputs (git-ignored)
+```
+
+No `storage/`, `database/`, `public/` or `routes/`: there is no web server or database, and runtime files go in the system app data folder (File formats below).
+
+Style (from the Laravel Rust skill): domain nouns for types and verbs for functions (`is_`, `has_` for predicates); high-level functions first, private helpers below; no catch-all `helpers`, `common` or `utils` modules; concrete types and visible control flow, with a trait only where a test needs a fake; a model's enums live in the model's file; split a module by responsibility, not line count; comments almost never, only for a non-obvious why; no extra documentation files beyond README, CHANGELOG, AGENTS and CLAUDE.
+
+Flow: the poll thread (`jobs/check_assignments.rs`) wakes every `poll_minutes` (or on "Check now"), calls the Sentry service, and posts the result to the UI thread with `slint::invoke_from_event_loop`. The UI thread owns all state: `Watcher::apply_poll` reconciles, saves state, notifies and updates the tray count. Choosing an action in the Issue window calls `Watcher::apply_action`, which writes the prompt file and opens the terminal.
+
+## Common rules for the app's AGENTS.md
+
+Part 2 copies this list into `AGENTS.md` (section "Rules"), next to the layout and style from "Architecture". `CLAUDE.md` holds only `@AGENTS.md`, so Claude Code reads the same rules and other agents read `AGENTS.md` directly (D19). Generic wording only: the repository is public.
+
+Git and pull requests
+- Commit messages: `feat: <summary>` for features, `fix: <summary>` for fixes, one line. With a GitHub issue: `feat:[#12] <summary>` (no space before the bracket).
+- No Co-Authored-By lines and no AI or tool credit in commits, pull requests, docs or code.
+- Agents never stage, commit, push, tag or publish a release without the maintainer's go-ahead in chat. The maintainer pushes.
+- Pull request test plans are plain bullet points, no checkboxes.
+- Never the em-dash character anywhere (code, commits, PR text, docs). Use a comma, colon or period.
+
+Working
+- Plan first, check the plan, then change code. When something is ambiguous, ask before choosing; never implement a guess and mention it afterwards.
+- Minimal, targeted changes: fix only what the root cause needs.
+- Do numbered steps in order.
+- Read the files next to a change before editing and follow their pattern.
+- Search and read directly; no subagents.
+- Fix dependency advisories by updating packages, never by removing them.
+- Run long commands (builds, full test runs) where the maintainer can watch them, and run `cargo clean` when a build session ends to save disk space.
+- Never print, log or commit a secret (tokens, keys). Tests use fake values.
+
+Code
+- `if` always with a full block, never a one-line form.
+- Multi-line lists, struct literals and match arms: one item per line with a trailing comma (rustfmt does this).
+- Name parameters and variables after the domain thing they hold (`issue_id`, not `id`).
+- Default every value read from an external API so a missing key never errors (`#[serde(default)]`, `Option`, `unwrap_or_default`).
+- A value used in one function stays a local variable, not a module constant.
+- Logic lives in `actions/` and `services/`; UI handlers stay thin.
+- Real tests for every action and service, in `tests/<feature>.rs`.
+
+## Shared result files
+
+| File | Written by | What it holds |
+|---|---|---|
+| `facts.md` | parts 1 to 6 | Facts a part verified by building or running code (crate APIs, feature flags, OS behavior) that later parts rely on |
+| `checks.md` | part 9 | One row per end-to-end check, with result |
+
+The rest of the output is the code itself in the repository.
+
+### `facts.md` entry
+
+`- F<nn> (<date>, part <n>): <fact>. Source: <crate file path:line, doc URL, or command and output>.`
+
+Ids F01, F02, ... are stable and never reused; a wrong fact is marked `(dropped: <reason>)`, not deleted.
+
+### `checks.md` row
+
+| Column | Meaning |
+|---|---|
+| ID | C01, C02, ... (stable, never reused) |
+| Check | What was done, in one line |
+| Expected | What should happen |
+| Result | pass, fail, or not run, with a short note |
+
+## File formats the app uses
+
+Config dir and data dir come from `directories::ProjectDirs::from("io.github", "shibbirweb", "bugbell")` (on macOS both land under `~/Library/Application Support/io.github.shibbirweb.bugbell/`; confirm in part 2).
+
+`settings.json` (config dir):
+
+```json
+{
+  "sentry_base_url": "https://sentry.io",
+  "org_slug": "",
+  "poll_minutes": 5,
+  "snooze_minutes": 30,
+  "claude_command": "claude",
+  "start_at_login": false,
+  "projects": [
+    { "sentry_project": "web-backend", "repo_path": "/path/to/repo" }
+  ]
+}
+```
+
+`state.json` (data dir):
+
+```json
+{
+  "baselined": true,
+  "issues": {
+    "<sentry issue id>": {
+      "short_id": "WEB-1A",
+      "title": "TypeError: ...",
+      "project": "web-backend",
+      "permalink": "https://.../issues/123/",
+      "status": "pending",
+      "snooze_until": null,
+      "first_seen_by_app": 1766000000
+    }
+  }
+}
+```
+
+`status` is one of `pending`, `snoozed`, `ignored`, `handled`. Prompt files: `<data dir>/prompts/<short_id>-<unix time>.md`.
+
+Keychain entry: service `bugbell`, account `sentry-token`.
+
+## Parts
+
+| Part | Issue | File | Output |
+|---|---|---|---|
+| 1 | #1 | `part-01-scaffold-and-spike.md` | Cargo package, dependencies, and a spike proving tray + Slint (no window) + notification + keychain build and run on macOS without Xcode |
+| 2 | #2 | `part-02-domain-and-state.md` | Domain types, ports, settings and state JSON stores, `reconcile`, with tests |
+| 3 | #3 | `part-03-sentry-client.md` | `IssueSource` over the Sentry REST API with ureq, JSON model, tests against a local mock server |
+| 4 | #4 | `part-04-prompts-and-launcher.md` | Prompt templates per action, prompt files, terminal launcher per OS, `WatcherService`, with tests |
+| 5 | #5 | `part-05-ui-and-tray.md` | Slint Settings and Issue windows, tray menu, poll thread, notifications, wiring in `main.rs` |
+| 6 | #6 | `part-06-mcp-and-skill.md` | `<binary> mcp` stdio MCP server over the app's state, a cross-process state lock, and `skill/SKILL.md` |
+| 7 | #7 | `part-07-packaging.md` | macOS `.app` bundle script, start at login, memory and size measured |
+| 8 | #8 | `part-08-release-workflow.md` | Release workflow (D23): automatic version bump, CHANGELOG section as release notes, macOS arm64 and Intel zips; Windows and Linux jobs written but off |
+| 9 | #9 | `part-09-docs-and-check.md` | README, LICENSE, third-party notices, full test and lint run, end-to-end checks in `checks.md` |
+
+Parallel runs (D21): parts 3 and 4 may run at the same time after part 2; parts 5 and 6 after 3 and 4 are merged; parts 7 and 8 after 5 and 6 are merged. Part 9 runs alone, last. Parallel parts each run in their own git worktree at `worktrees/part-<n>` (git-ignored) on branch `part-<n>`, created by the advisor with `git worktree add`; the advisor merges them into `main` once both pass their checks and CI, then removes each worktree (`git worktree remove`) and its local build output so no `target/` is left behind.
+
+## Status
+
+- [x] Plan drafted 2026-12-18.
+- [x] Part 1 scaffold and spike (2026-12-18)
+- [x] Part 2 domain and state (2026-12-18)
+- [ ] Part 3 Sentry client
+- [ ] Part 4 prompts and launcher
+- [ ] Part 5 UI and tray
+- [ ] Part 6 MCP and skill
+- [ ] Part 7 packaging
+- [ ] Part 8 release workflow
+- [ ] Part 9 docs and check
+
+## Decisions
+
+- D1 (2026-12-18): poll the Sentry REST API with the user's personal token (read scopes: Issue and Event, Project, Organization). Reason: the user has no Sentry org admin rights, so no webhook or internal integration; the user ruled out reading Slack.
+- D2 (2026-12-18): Rust with a native Slint UI, cross-platform, no web view and no full Xcode. Reason: user wants low memory and no heavy toolchain; Tauri was rejected as browser based.
+- D3 (2026-12-18): Slint over egui. Reason: Slint can run its event loop with no window open and show or hide windows on demand, and has a software renderer for low idle memory.
+- D4 (2026-12-18): the user picks the action per issue when it arrives (Verify it's real, Reproduce locally, Investigate and plan, Fix it, Just open a session, Later, Ignore), and can edit the prompt before it is sent. Reason: user asked for it to be flexible.
+- D5 (2026-12-18): nothing interrupts the user: a notification plus a tray count; the Issue window opens only when the user clicks. Reason: the user may be in the middle of other work.
+- D6 (2026-12-18): every prompt tells Claude to check `git status` and the current branch first, and to stop and ask before switching branches or editing when there are uncommitted changes or another task's branch is checked out. Reason: a new session must not break work in progress.
+- D7 (2026-12-18): the first successful poll only records the issues already assigned (`baselined`), without notifying. Reason: avoid a burst of notifications for old assignments.
+- D8 (2026-12-18): the token is stored only in the system keychain (`keyring` crate). Reason: never in a file or in Git.
+- D9 (2026-12-18, assumed): the app identifier is `io.github.shibbirweb.bugbell` and the code stays free of the maintainer's employer and project names. Reason: the user publishes standalone tools under the `shibbirweb` GitHub account.
+- D10 (2026-12-18): Claude Code opens in a new terminal window with `claude "$(cat <prompt file>)"` in the mapped repo folder, plus a "Copy prompt" button as a fallback. Reason: works with only the CLI; avoids quoting multi-line prompts on the command line.
+- D11 (2026-12-18): the same binary run as `<binary> mcp` is a stdio MCP server with tools list_issues, get_issue, check_now, get_prompt, set_status, plus a Claude Code skill in `skill/`. Reason: the user wants to connect Claude to the app and work on new issues from any session.
+- D12 (2026-12-18): the MCP mode never opens a terminal, never edits Sentry and never returns the token; `state.json` is shared with the tray app under a file lock. Reason: Claude works in its current session; two processes write the same state.
+- D13 (2026-12-18): published as open source on the user's GitHub under the MIT license, with release builds per OS from a GitHub Actions Release workflow: macOS (Apple Silicon and Intel) first, Windows and Linux later. Reason: user's request.
+- D14 (2026-12-18, assumed): macOS builds are ad hoc signed, not notarized, with a "first open" note in the README; notarization stays a commented step for later. Reason: notarization needs a paid Apple Developer account.
+- D15 (2026-12-18, assumed): Slint is used under its Royalty-free Desktop license, which allows an MIT app but asks for attribution; part 9 adds it to the README and an About line. Reason: Slint is not MIT itself; verify the exact terms in part 1 from the crate's LICENSE file.
+- D16 (2026-12-18): the app is named Bugbell (folder and crate `bugbell`, bundle `Bugbell.app`, keychain service `bugbell`). Reason: the user picked it; it avoids "Sentry" in the product name (trademark), and the description says "for Sentry" instead.
+- D17 (2026-12-18): every part ends with `cargo clean` in the app folder, dev builds carry minimal debug info, and kept build outputs live in `dist/`. Reason: the user wants Rust build output cleared to save disk space; each part then rebuilds from the local crate cache, which takes a few minutes but no download.
+- D18 (2026-12-18): follow the Laravel Rust folder layout and style (config, models, actions, services, jobs, console, support, resources, testing.rs, AGENTS.md and CLAUDE.md, `[lib] name = "app"`, max_width 120), without using the framework; traits only where tests need fakes. Reason: the user wants a standard, scalable structure they already know from Laravel; the framework itself is for web apps.
+- D19 (2026-12-18): `AGENTS.md` carries the maintainer's common project rules (list above "Shared result files") and `CLAUDE.md` imports it. Reason: the user asked for a CLAUDE.md with the rules they use in every project; AGENTS.md keeps them readable by other agents too. The user confirmed the rules list, including the commit format without a Jira ticket (`feat: <summary>`, or `feat:[#12]` with a GitHub issue), on 2026-12-18.
+- D20 (2026-12-18): the app folder is its own git repository (`main`, repo-local personal identity, `.gitignore` for `target/`, `dist/`, `.DS_Store`), created by the planner, and every part commits its work at the end. Reason: the user asked for commits under their personal name and email; pushes stay with the user.
+- D21 (2026-12-18): run independent parts two at a time in separate git worktrees (3 with 4, 5 with 6, 7 with 8), the advisor merging each pair into `main` after checks. Reason: the user asked to finish faster with multiple worktrees; two at a time keeps two cold Rust builds (about 4 minutes and 1.8 GB each) from overloading the laptop.
+- D22 (2026-12-18): public GitHub repo `shibbirweb/bugbell` (gh signed in as shibbirweb); `.github/workflows/ci.yml` runs fmt, clippy and tests on `macos-latest` for every pushed branch; part sessions push their own branches and use CI instead of local builds; worktrees live in `worktrees/` (git-ignored); the advisor merges each pair into `main` after checks and pushes `main`. Reason: the user chose public (free macOS CI), allowed sessions to push and the advisor to merge, and wants the laptop kept light.
+- D23 (2026-12-18): releases run only from the GitHub Actions Release workflow (manual run with a `bump` choice): it bumps the version in `Cargo.toml`, turns `## [Unreleased]` in `CHANGELOG.md` into the new version's section, commits and tags as `github-actions[bot]` (`chore(release): vX.Y.Z`, the Conventional Commits release message used by standard-version and similar tools, chosen by the user as "the standard"), builds the macOS zips and publishes the GitHub release with that CHANGELOG section as its notes. Reason: the user wants no hand releases and automatic version bumps and release notes from CHANGELOG.md.
+- D24 (2026-12-18): the app README shows a user-facing architecture diagram made with the architecture-diagram skill: a static SVG in the README (GitHub runs no scripts there) linking to the interactive version in `site/index.html`, served by GitHub Pages. Reason: the user wants an interactive diagram that shows people how Bugbell helps.
+- D25 (2026-12-18): the logo is a ladybug shaped like a bell: `assets/tray-template.svg` (one colour, used as a macOS template image in the menu bar) and `assets/app-icon.svg` (colour, for the app, README and releases), drafted by the planner and approved by the user on 2026-12-18. The app README opens with the logo, a tagline and the menu bar icon (part 9). PNGs are rendered once and committed, so the build needs no SVG library. Reason: the user asked for a Bugbell logo in the tray menu.
+- D26 (2026-12-18): the plan moved from the maintainer's workspace into this repository at `docs/plan/`, with private details (Sentry values, local paths, private-name list) in the git-ignored `docs/plan/private.local.md`. Reason: the user wanted the plan inside the project; the repository is public.
+
+## Handoff
+
+Each part replaces this section when it ends.
+
+- Done: part 2 (2026-12-18), on `main` in the repository (not a worktree). Package moved to the Laravel Rust style layout (D18): `[lib] name = "app"`, `rustfmt.toml` (`max_width = 120`), spike UI moved to `resources/ui/app.slint` (`build.rs` points there), `src/lib.rs` declares `actions`, `config`, `models`, `services`, `support` and `testing` (no `jobs`, `console`, `ui` or `app.rs` yet: no files for them). `AGENTS.md` (commands, layout table, style, the confirmed "Rules" list) and `CLAUDE.md` (`@AGENTS.md`) written (D19). Pure core: `models/issue.rs` (Issue, IssueStatus, IssueRecord, AppState with `load`, `save`, `mark`, `pending_issues`), `config/settings.rs` (Settings with README defaults, ProjectMapping, `load`, `save`, `parse_project_mappings`, `format_project_mappings`), `config/paths.rs` (`AppPaths::resolve`, `prompts_dir`), `support/action.rs` (Action with `all`, `label`, `is_launch`), `support/errors.rs` (AppError: Io, CorruptFile, UnknownIssue, InvalidMapping, NoHomeDir; plain enum with Display, no thiserror), `support/json_file.rs` (missing file gives defaults, an invalid file is an error and is never rewritten, writes go to `<name>.<pid>.tmp` then rename), traits `IssueSource` (`services/sentry.rs`), `SecretStore` (`services/keychain.rs`), `Notifier` (`services/notifier.rs`), `Launcher` (`services/terminal.rs`), and `actions/reconcile_assignments.rs`. `src/testing.rs` has `TempDir`, `sample_issue`, `sample_record` and fakes for the four traits (FakeIssueSource with `fail_with`, FakeSecretStore, FakeNotifier, FakeLauncher; recorders behind `Mutex`). Local run (before D22 reached this part): 38 tests pass (`tests/reconcile.rs` 12, `tests/issue_state.rs` 12, `tests/settings.rs` 14), `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` clean (Terminal tab c1). Spike `main.rs` unchanged apart from `cargo fmt`, still builds. Facts F19 to F21.
+- Commit: `674eb90 feat:[#2] scaffold Bugbell in Laravel Rust layout with core model, state stores and reconcile` on `main` (repo-local identity, no AI credit), on top of the planner's `10d25ab`. It also carries part 1's files, which were untracked until now. Not pushed (the advisor's instruction for this part: never push). Tests and clippy passed before the commit; `cargo clean` ran just before it (`target/` is git-ignored).
+- Left: push `main` (advisor or user), then parts 3 to 9 (3 with 4 in worktrees, D21).
+- Results to carry forward:
+  - `reconcile(state, fetched, now)` has no `snooze_minutes` argument (the plan's signature had one, but no reconcile rule uses it: `snooze_until` is set by `AppState::mark`). A snoozed record with no `snooze_until` counts as due.
+  - The rule "a failed fetch never changes state" belongs to the caller: `reconcile` only accepts a fetched list. Part 4 must test it in the Watcher with `FakeIssueSource { fail_with: Some(..), .. }` (state and notifications unchanged).
+  - `reconcile` notifies in fetch order and treats a repeated id in one fetch as one issue. Known issues get title and permalink refreshed; short_id and project are kept.
+  - The mapping parser rejects a project mapped twice ("project X is already mapped on line N", reported on the second line). Paths are not checked for existence; part 5 may warn.
+  - `Action` has no serde derive yet; part 6 adds one if the MCP `set_status` tool needs it. Part 3 adds AppError variants for HTTP and auth errors, part 4 or 5 for keychain errors (parts 3 and 4 both touch `support/errors.rs`: expect a small merge).
+  - `Issue.count` and `user_count` are `Option<u64>`; Sentry sends `count` as a string, so part 3's wire struct converts it.
+  - Fakes in `src/testing.rs` are compiled into the library (`#[doc(hidden)] pub mod testing`) because integration tests cannot see `cfg(test)` items.
+  - rustfmt at `max_width = 120` still wraps method chains over 72 characters (F21).
+- Disk: `target/` was 1.8G (`du -sh target`); `cargo clean` removed 5184 files, 1.8GiB. App folder is now 416K.
+- Decisions: none new. D18 and D19 applied.
+- Files: `Cargo.toml` (lib `app`, serde 1.0.230, serde_json 1.0.157, directories 6.0.0), `Cargo.lock`, `build.rs`, `rustfmt.toml`, `AGENTS.md`, `CLAUDE.md`, `resources/ui/app.slint` (moved from `ui/`), `src/lib.rs`, `src/testing.rs`, `src/actions/{mod,reconcile_assignments}.rs`, `src/config/{mod,paths,settings}.rs`, `src/models/{mod,issue}.rs`, `src/services/{mod,keychain,notifier,sentry,terminal}.rs`, `src/support/{mod,action,errors,json_file}.rs`, `tests/{reconcile,issue_state,settings}.rs`; `docs/plan/facts.md` (F19 to F21), this README (Architecture `support/` line, Status, Handoff).
+- Open questions: none.
