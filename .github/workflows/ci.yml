@@ -49,11 +49,21 @@ jobs:
       - name: cargo build --release
         run: cargo build --release --locked
 
-      - name: Upload the binary
+      - name: Bundle Bugbell.app (ad hoc signed)
+        run: scripts/bundle-macos.sh target/release/bugbell
+
+      - name: Zip the app and report sizes
+        run: |
+          mkdir -p ci-artifact
+          ditto -c -k --keepParent dist/Bugbell.app ci-artifact/Bugbell.zip
+          ls -l target/release/bugbell ci-artifact/Bugbell.zip
+          du -sh dist/Bugbell.app
+
+      - name: Upload the app
         uses: actions/upload-artifact@v7
         with:
-          name: bugbell-macos-arm64
-          path: target/release/bugbell
+          name: bugbell-macos-arm64-app
+          path: ci-artifact/Bugbell.zip
           if-no-files-found: error
           retention-days: 7
 

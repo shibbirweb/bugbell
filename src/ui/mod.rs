@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -8,6 +9,7 @@ use crate::app::App;
 use crate::config::paths::AppPaths;
 use crate::jobs::check_assignments::{PollCommand, start_polling};
 use crate::models::issue::{Issue, IssueRecord};
+use crate::services::login_item::LoginItem;
 use crate::services::watcher::{Watcher, WatcherServices};
 use crate::support::errors::AppError;
 use crate::ui::tray::Tray;
@@ -22,6 +24,7 @@ slint::include_modules!();
 pub struct UiContext {
     pub paths: AppPaths,
     pub services: WatcherServices,
+    pub login_item: Arc<dyn LoginItem + Send + Sync>,
     pub watcher: RefCell<Watcher>,
     pub poll_commands: Sender<PollCommand>,
     pub settings_window: SettingsWindow,
@@ -41,6 +44,7 @@ pub fn run(configured_app: App) -> Result<(), slint::PlatformError> {
         paths,
         watcher,
         services,
+        login_item,
         startup_error,
     } = configured_app;
     let settings_window = SettingsWindow::new()?;
@@ -56,6 +60,7 @@ pub fn run(configured_app: App) -> Result<(), slint::PlatformError> {
     let context = Rc::new(UiContext {
         paths,
         services,
+        login_item,
         watcher: RefCell::new(watcher),
         poll_commands,
         settings_window,

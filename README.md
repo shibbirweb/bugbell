@@ -208,9 +208,43 @@ Windows to `%APPDATA%\shibbirweb\bugbell\config\` (settings) and `%APPDATA%\shib
 
 ## Building
 
-<!-- part 9: building notes from part 7 (macOS app bundle, Windows and Linux) -->
+### macOS app
 
-`cargo build --release` builds the binary. A script to bundle the macOS app is on the way.
+Build the release binary, then wrap it in `Bugbell.app`:
+
+```bash
+cargo build --release
+scripts/bundle-macos.sh target/release/bugbell
+open dist/Bugbell.app
+```
+
+The script only uses tools that come with macOS and the Command Line Tools. It builds `dist/Bugbell.app` with the
+binary, `Info.plist` from `resources/macos/Info.plist` (version from `Cargo.toml`, no Dock icon, the text macOS shows
+when Bugbell asks to control Terminal) and an icon made with `iconutil` from `resources/icons/AppIcon.iconset/`, then
+signs the bundle ad hoc. It never builds the binary itself, so the Release workflow passes it the Apple Silicon, Intel
+or universal binary. `dist/` is ignored by git and survives `cargo clean`.
+
+Run the app from the bundle, not from `target/`: macOS shows notifications and the Login Items entry only for a
+bundled app. Start at login uses the macOS Login Items service (macOS 13 or later) and appears under
+**System Settings > General > Login Items > Open at Login**.
+
+### Windows (not tested yet)
+
+Install Rust with the MSVC toolchain and the Visual Studio Build Tools ("Desktop development with C++"), then run
+`cargo build --release` and start `target\release\bugbell.exe`. The HTTPS library builds `aws-lc-sys`, which may
+also need CMake and NASM on Windows.
+
+### Linux (not tested yet)
+
+The tray icon needs GTK 3 and an AppIndicator library, and the token is kept by the Secret Service (for example GNOME
+Keyring) over D-Bus. On Debian or Ubuntu:
+
+```bash
+sudo apt-get install -y pkg-config libgtk-3-dev libxdo-dev libayatana-appindicator3-dev libdbus-1-dev
+cargo build --release
+```
+
+Some desktops (GNOME among them) show tray icons only with an AppIndicator extension.
 
 ## Releasing
 

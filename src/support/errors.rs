@@ -23,6 +23,7 @@ pub enum AppError {
     Keychain { message: String },
     InvalidSetting { setting: String, message: String },
     InvalidLink { link: String },
+    LoginItem { message: String },
 }
 
 impl AppError {
@@ -76,6 +77,7 @@ impl fmt::Display for AppError {
             AppError::Keychain { message } => write!(formatter, "keychain error: {message}"),
             AppError::InvalidSetting { setting, message } => write!(formatter, "{setting}: {message}"),
             AppError::InvalidLink { link } => write!(formatter, "not a web link: {link}"),
+            AppError::LoginItem { message } => write!(formatter, "cannot change start at login: {message}"),
         }
     }
 }

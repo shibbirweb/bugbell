@@ -9,6 +9,7 @@ Add a line under `## [Unreleased]` with every user-visible change, in `### Featu
 ### Features
 
 - Menu bar (tray) app for macOS with a native Slint UI, no Dock icon and an optional start at login.
+- Double-clickable `Bugbell.app` with its own icon, signed ad hoc; start at login adds it to the macOS Login Items (macOS 13 or later).
 - Polls Sentry with your personal read-only token for unresolved issues assigned to you; the token lives only in the system keychain.
 - Notifies once for each newly assigned issue and shows the number of pending issues in the menu bar. The first check only records the issues already assigned, without notifying.
 - Issue window to pick what to do with an issue: verify it is real, reproduce it locally, investigate and plan, fix it, just open a session, later or ignore, with an editable prompt.
