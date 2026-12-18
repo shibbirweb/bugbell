@@ -87,19 +87,27 @@ impl Watcher {
             }
         };
 
-        let outcome = reconcile(state, &fetched, now);
-        let pending_count = outcome.state.pending_issues().len();
-        if let Err(error) = outcome.state.save(&self.data_dir) {
-            return PollOutcome {
-                pending_count,
-                last_error: Some(error.to_string()),
-            };
-        }
+        let mut pending_count = state.pending_issues().len();
+        let saved = AppState::with_state(&self.data_dir, |state| {
+            let outcome = reconcile(std::mem::take(state), &fetched, now);
+            *state = outcome.state;
+            pending_count = state.pending_issues().len();
+            Ok(outcome.to_notify)
+        });
+        let to_notify = match saved {
+            Ok(to_notify) => to_notify,
+            Err(error) => {
+                return PollOutcome {
+                    pending_count,
+                    last_error: Some(error.to_string()),
+                };
+            }
+        };
         self.latest_issues = fetched.into_iter().map(|issue| (issue.id.clone(), issue)).collect();
 
         let mut last_error = None;
-        if !outcome.to_notify.is_empty()
-            && let Err(error) = self.services.notifier.notify_new(&outcome.to_notify)
+        if !to_notify.is_empty()
+            && let Err(error) = self.services.notifier.notify_new(&to_notify)
         {
             last_error = Some(error.to_string());
         }
@@ -119,25 +127,25 @@ impl Watcher {
         note: Option<&str>,
         now: i64,
     ) -> Result<(), AppError> {
-        let mut state = AppState::load(&self.data_dir)?;
-        let plan = plan_issue_action(
-            &state,
-            &self.settings,
-            issue_id,
-            self.latest_issues.get(issue_id),
-            action,
-            edited_prompt,
-            note,
-        )?;
-        if let IssueActionPlan::Launch { repo_path, prompt } = plan {
-            let short_id = state.issues[issue_id].short_id.clone();
-            let prompt_file = write_prompt_file(&self.data_dir.join("prompts"), &short_id, &prompt, now)?;
-            self.services
-                .launcher
-                .open(&repo_path, &prompt_file, &self.settings.claude_command)?;
-        }
-        state.mark(issue_id, action, now, self.settings.snooze_minutes)?;
-        state.save(&self.data_dir)
+        AppState::with_state(&self.data_dir, |state| {
+            let plan = plan_issue_action(
+                state,
+                &self.settings,
+                issue_id,
+                self.latest_issues.get(issue_id),
+                action,
+                edited_prompt,
+                note,
+            )?;
+            if let IssueActionPlan::Launch { repo_path, prompt } = plan {
+                let short_id = state.issues[issue_id].short_id.clone();
+                let prompt_file = write_prompt_file(&self.data_dir.join("prompts"), &short_id, &prompt, now)?;
+                self.services
+                    .launcher
+                    .open(&repo_path, &prompt_file, &self.settings.claude_command)?;
+            }
+            state.mark(issue_id, action, now, self.settings.snooze_minutes)
+        })
     }
 
     /// The prompt for an action as the Issue window shows it before editing; `None` for Later and Ignore.

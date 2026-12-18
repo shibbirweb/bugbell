@@ -211,3 +211,65 @@ fn state_file_with_unknown_status_is_corrupt() {
 
     assert!(matches!(result, Err(AppError::CorruptFile { .. })));
 }
+
+#[test]
+fn with_state_saves_the_change() {
+    let data_dir = TempDir::new("state-with-save");
+
+    AppState::with_state(data_dir.path(), |state| {
+        state.baselined = true;
+        state
+            .issues
+            .insert("1".to_string(), sample_record("1", IssueStatus::Pending, 100));
+        Ok(())
+    })
+    .unwrap();
+
+    let state = AppState::load(data_dir.path()).unwrap();
+    assert!(state.baselined);
+    assert_eq!(state.issues["1"].status, IssueStatus::Pending);
+    assert!(data_dir.path().join("state.lock").exists());
+}
+
+#[test]
+fn with_state_saves_nothing_when_the_change_fails() {
+    let data_dir = TempDir::new("state-with-fail");
+    state_with(&[("1", IssueStatus::Pending, 100)])
+        .save(data_dir.path())
+        .unwrap();
+
+    let result = AppState::with_state(data_dir.path(), |state| {
+        state.issues.clear();
+        state.mark("missing", Action::Ignore, 1_000, 30)
+    });
+
+    assert!(matches!(result, Err(AppError::UnknownIssue { .. })));
+    assert!(AppState::load(data_dir.path()).unwrap().issues.contains_key("1"));
+}
+
+#[test]
+fn two_threads_changing_the_state_in_a_loop_lose_no_update() {
+    let data_dir = TempDir::new("state-with-threads");
+    let updates_per_thread = 40;
+
+    std::thread::scope(|scope| {
+        for writer in ["a", "b"] {
+            let data_dir = data_dir.path();
+            scope.spawn(move || {
+                for update_number in 0..updates_per_thread {
+                    let issue_id = format!("{writer}-{update_number}");
+                    AppState::with_state(data_dir, |state| {
+                        state
+                            .issues
+                            .insert(issue_id.clone(), sample_record(&issue_id, IssueStatus::Pending, 100));
+                        Ok(())
+                    })
+                    .unwrap();
+                }
+            });
+        }
+    });
+
+    let state = AppState::load(data_dir.path()).unwrap();
+    assert_eq!(state.issues.len(), 2 * updates_per_thread);
+}
