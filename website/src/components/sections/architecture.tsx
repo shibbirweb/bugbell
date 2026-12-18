@@ -1,5 +1,6 @@
 "use client";
 
+import { Bell, ChevronLeft, ChevronRight, MessageSquare, MousePointerClick, Pause, Play, RotateCcw } from "lucide-react";
 import { useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 
@@ -15,6 +16,7 @@ import {
   type TileCategory,
 } from "@/components/architecture/diagram-data";
 import { SectionHeading } from "@/components/section-heading";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 const categoryColors: Record<TileCategory, string> = {
@@ -25,6 +27,8 @@ const categoryColors: Record<TileCategory, string> = {
 };
 
 const idleCaption = "Pick a case to see it run end to end.";
+
+const caseIcons = [Bell, MessageSquare];
 
 const tileSize = 40;
 
@@ -298,78 +302,111 @@ export function Architecture() {
             ))}
           </div>
 
-          <div className="mt-6 border-t pt-5" onKeyDown={handleKeyDown}>
-            <div className="flex flex-wrap gap-2">
-              {cases.map((diagramCase, diagramCaseIndex) => (
-                <button
-                  key={diagramCase.id}
-                  type="button"
-                  aria-pressed={diagramCaseIndex === caseIndex}
+          <div className="mt-6 border-t pt-6" onKeyDown={handleKeyDown}>
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+              <div role="tablist" aria-label="Diagram cases" className="flex w-full flex-col gap-1 rounded-xl bg-muted p-1 sm:flex-row lg:w-auto">
+                {cases.map((diagramCase, diagramCaseIndex) => {
+                  const CaseIcon = caseIcons[diagramCaseIndex] ?? Bell;
+                  const isSelected = diagramCaseIndex === caseIndex;
+                  return (
+                    <button
+                      key={diagramCase.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={isSelected}
+                      onClick={() => {
+                        goTo(diagramCaseIndex, 0, true, true);
+                      }}
+                      className={cn(
+                        "flex flex-1 items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium transition-all lg:flex-none",
+                        isSelected
+                          ? "bg-card text-foreground shadow-sm ring-1 ring-foreground/5"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      <CaseIcon className={cn("size-4 shrink-0", isSelected ? "text-bell" : "")} />
+                      <span className="min-w-0">{diagramCase.title}</span>
+                      <span className="ml-auto shrink-0 rounded-full bg-background/80 px-1.5 text-xs tabular-nums text-muted-foreground lg:ml-1">
+                        {diagramCase.steps.length}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <Button
+                  variant="outline"
+                  size="icon"
+                  aria-label="Previous step"
+                  disabled={caseIndex < 0 || stepIndex <= 0}
                   onClick={() => {
-                    goTo(diagramCaseIndex, 0, true, true);
+                    goTo(caseIndex, stepIndex - 1, false, false);
                   }}
-                  className={cn(
-                    "rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors",
-                    diagramCaseIndex === caseIndex
-                      ? "border-bell/40 bg-accent text-accent-foreground"
-                      : "bg-background hover:bg-muted",
-                  )}
                 >
-                  {diagramCase.title}
-                </button>
-              ))}
+                  <ChevronLeft />
+                </Button>
+                <Button className="min-w-24 gap-1.5" onClick={togglePlay}>
+                  {isPlaying ? <Pause /> : isAtEnd ? <RotateCcw /> : <Play />}
+                  {isPlaying ? "Pause" : isAtEnd ? "Replay" : "Play"}
+                </Button>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  aria-label="Next step"
+                  disabled={caseIndex < 0 || isAtEnd}
+                  onClick={() => {
+                    goTo(caseIndex, stepIndex + 1, true, false);
+                  }}
+                >
+                  <ChevronRight />
+                </Button>
+                <Button variant="ghost" className="ml-1 text-muted-foreground" disabled={caseIndex < 0} onClick={showAll}>
+                  Show all
+                </Button>
+              </div>
             </div>
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <ControlButton
-                label="Back"
-                isDisabled={caseIndex < 0 || stepIndex <= 0}
-                onPress={() => {
-                  goTo(caseIndex, stepIndex - 1, false, false);
-                }}
-              />
-              <ControlButton label={isPlaying ? "Pause" : isAtEnd ? "Replay" : "Play"} onPress={togglePlay} />
-              <ControlButton
-                label="Next"
-                isDisabled={caseIndex < 0 || isAtEnd}
-                onPress={() => {
-                  goTo(caseIndex, stepIndex + 1, true, false);
-                }}
-              />
-              <ControlButton label="Show all" isDisabled={caseIndex < 0} onPress={showAll} />
-              {caseIndex >= 0 ? (
-                <span className="ml-1 text-xs text-muted-foreground">
-                  Step {stepIndex + 1} of {steps.length}
+
+            <div className="mt-5 flex items-center gap-3">
+              <div className="flex flex-1 gap-1" aria-hidden="true">
+                {(steps.length > 0 ? steps : cases[0].steps).map((step, progressIndex) => (
+                  <span
+                    key={`${step.conn}-${progressIndex}`}
+                    className={cn(
+                      "h-1.5 flex-1 rounded-full transition-colors duration-300",
+                      caseIndex < 0 || progressIndex > stepIndex
+                        ? "bg-muted"
+                        : progressIndex < stepIndex || hasArrived
+                          ? "bg-bell"
+                          : "bg-bell/40",
+                    )}
+                  />
+                ))}
+              </div>
+              <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                {caseIndex < 0 ? "Not started" : `Step ${stepIndex + 1} of ${steps.length}`}
+              </span>
+            </div>
+
+            <div
+              aria-live="polite"
+              className="mt-4 flex min-h-16 items-start gap-3 rounded-xl border bg-background/60 p-4 text-sm"
+            >
+              {currentStep ? (
+                <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-bell text-xs font-semibold text-white tabular-nums">
+                  {stepIndex + 1}
                 </span>
-              ) : null}
+              ) : (
+                <MousePointerClick className="mt-0.5 size-4 shrink-0 text-bell" />
+              )}
+              <p className={cn("leading-relaxed", currentStep ? "text-foreground" : "text-muted-foreground")}>
+                {currentStep ? currentStep.caption : idleCaption}
+              </p>
             </div>
-            <p aria-live="polite" className="mt-3 min-h-12 text-sm text-foreground sm:min-h-6">
-              {currentStep ? `${stepIndex + 1}. ${currentStep.caption}` : idleCaption}
-            </p>
           </div>
         </div>
       </div>
     </section>
-  );
-}
-
-function ControlButton({
-  label,
-  isDisabled = false,
-  onPress,
-}: {
-  label: string;
-  isDisabled?: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      disabled={isDisabled}
-      onClick={onPress}
-      className="rounded-lg border bg-background px-3 py-1.5 text-sm font-medium transition-colors hover:bg-muted disabled:pointer-events-none disabled:opacity-40"
-    >
-      {label}
-    </button>
   );
 }
 
