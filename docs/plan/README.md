@@ -291,7 +291,7 @@ Each part replaces this section when it ends.
 Advisor (2026-12-19, written before compacting the advisor session):
 - Merged into `main` and pushed: parts 1, 2, 3, 4, 5, 6, 7, 7b, 8, 8b, 8c. `main` is at the plan commit after part 7; CI green on `5c24db8` (fmt, clippy, tests, changelog, app build). Landing page live at https://shibbir.me/bugbell/ (GitHub Pages, shibbirweb.github.io redirects there).
 - Running: part 7c (prompt templates, issue #14) in `worktrees/part-7c` on branch `part-7c`; D40 is its decision. Merge it when it reports done with CI green.
-- Next: part 7e (list paging, issue #16, D42) after 7c is merged, in a new worktree; then part 7d (UI polish, issue #15); then part 9 (final check, issue #9) alone, last. The user asked for part 9 after part 7; it now waits for 7c, 7e and 7d.
+- Next: part 7e (list paging, issue #16, D42) after 7c is merged, in a new worktree (the user said yes on 2026-12-19: start it right after the 7c merge); then part 7d (UI polish, issue #15); then part 9 (final check, issue #9) alone, last. The user asked for part 9 after part 7; it now waits for 7c, 7e and 7d.
 - Standing user instructions: merge finished parts after their checks and CI; push `main` after merges; archive a part's session after its merge only when the user says so; remove merged worktrees; no local Rust builds (CI builds, `gh workflow run CI --ref <branch>` when GitHub has no Apple Silicon runner, never delete or force-push branches); scan for the private names in `private.local.md` before every push.
 - The user is running the CI build of `main` from `/tmp/bugbell-main/Bugbell.app`.
 
