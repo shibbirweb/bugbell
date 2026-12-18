@@ -97,7 +97,7 @@ pub fn placeholders() -> [Placeholder; 14] {
 }
 
 /// A made-up but realistic issue for the Templates window's preview and variables panel. Generic names only.
-pub fn sample_issue() -> Issue {
+pub fn preview_issue() -> Issue {
     Issue {
         id: "4512987301".to_string(),
         short_id: "WEB-BACKEND-3K".to_string(),
@@ -114,22 +114,22 @@ pub fn sample_issue() -> Issue {
 }
 
 /// The repo folder the sample issue's project is mapped to.
-pub fn sample_repo_path() -> &'static Path {
+pub fn preview_repo_path() -> &'static Path {
     Path::new("/path/to/web-backend")
 }
 
 /// The note the variables panel shows for `{note}`.
-pub fn sample_note() -> &'static str {
+pub fn preview_note() -> &'static str {
     "Look at the retry code first."
 }
 
 /// What a placeholder becomes for the sample issue, with the safety check on and the sample note; `None` for a name
 /// that is not a placeholder.
-pub fn sample_value(name: &str) -> Option<String> {
+pub fn preview_value(name: &str) -> Option<String> {
     if name == "note" {
-        return Some(sample_note().to_string());
+        return Some(preview_note().to_string());
     }
-    placeholder_value(name, &sample_issue(), Some(sample_repo_path()), true)
+    placeholder_value(name, &preview_issue(), Some(preview_repo_path()), true)
 }
 
 /// Every `{name}` in the body that is not a known placeholder, once each, in order of first use. Braces around

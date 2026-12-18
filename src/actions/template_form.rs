@@ -1,5 +1,5 @@
 use crate::actions::build_prompt::{
-    placeholders, render_for_editing, sample_issue, sample_repo_path, sample_value, unknown_placeholders,
+    placeholders, preview_issue, preview_repo_path, preview_value, render_for_editing, unknown_placeholders,
 };
 use crate::config::templates::PromptTemplate;
 
@@ -19,7 +19,7 @@ pub fn preview_template(body: &str, include_safety_check: bool) -> String {
         include_safety_check,
         ..PromptTemplate::default()
     };
-    render_for_editing(&template, &sample_issue(), Some(sample_repo_path()))
+    render_for_editing(&template, &preview_issue(), Some(preview_repo_path()))
 }
 
 /// One row per placeholder: `{name}`, its meaning, and its value for the sample issue on one line (the window cuts
@@ -30,7 +30,7 @@ pub fn variable_rows() -> Vec<VariableRow> {
         .map(|placeholder| VariableRow {
             placeholder: format!("{{{}}}", placeholder.name),
             meaning: placeholder.meaning.to_string(),
-            sample_value: sample_value(placeholder.name)
+            sample_value: preview_value(placeholder.name)
                 .unwrap_or_default()
                 .split_whitespace()
                 .collect::<Vec<&str>>()

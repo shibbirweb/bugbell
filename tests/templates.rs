@@ -2,8 +2,8 @@ use std::fs;
 use std::path::Path;
 
 use app::actions::build_prompt::{
-    action_instructions, placeholders, render, render_for_editing, safety_rules, sample_issue, sample_note,
-    sample_repo_path, sample_value, unknown_placeholders,
+    action_instructions, placeholders, preview_issue, preview_note, preview_repo_path, preview_value, render,
+    render_for_editing, safety_rules, unknown_placeholders,
 };
 use app::actions::template_form::{placeholder_warning, preview_template, variable_rows};
 use app::config::templates::{PromptTemplate, Templates};
@@ -371,8 +371,8 @@ fn the_preview_uses_a_sample_issue_and_a_sample_repo_folder() {
         preview,
         format!(
             "{} {} /path/to/web-backend {{note}}",
-            sample_issue().permalink,
-            sample_issue().short_id
+            preview_issue().permalink,
+            preview_issue().short_id
         )
     );
     assert!(preview_template("{link}", true).starts_with("Safety:\n"));
@@ -381,7 +381,7 @@ fn the_preview_uses_a_sample_issue_and_a_sample_repo_folder() {
 #[test]
 fn rendered_prompts_use_no_em_dash() {
     for template in Templates::default().templates {
-        let prompt = render(&template, &sample_issue(), Some(sample_repo_path()), Some("note"));
+        let prompt = render(&template, &preview_issue(), Some(preview_repo_path()), Some("note"));
         assert!(!prompt.contains('\u{2014}'), "{}", template.id);
     }
 }
@@ -404,23 +404,23 @@ fn every_placeholder_render_knows_has_a_row_with_its_sample_value() {
         };
         let rendered = render(
             &template,
-            &sample_issue(),
-            Some(sample_repo_path()),
-            Some(sample_note()),
+            &preview_issue(),
+            Some(preview_repo_path()),
+            Some(preview_note()),
         );
         assert!(
             !rendered.contains(&format!("{{{name}}}")),
             "render leaves {{{name}}} as written"
         );
-        assert!(rendered.ends_with(&sample_value(name).unwrap()), "{name}");
+        assert!(rendered.ends_with(&preview_value(name).unwrap()), "{name}");
     }
-    assert_eq!(sample_value("ticket"), None);
+    assert_eq!(preview_value("ticket"), None);
     assert!(unknown_placeholders("{ticket}").contains(&"ticket".to_string()));
 }
 
 #[test]
 fn the_sample_issue_is_generic_and_fully_filled() {
-    let issue = sample_issue();
+    let issue = preview_issue();
 
     assert_eq!(issue.project, "web-backend");
     assert!(issue.permalink.starts_with("https://acme.sentry.io/"));
