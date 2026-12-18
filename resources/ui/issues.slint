@@ -136,7 +136,7 @@ export component IssueWindow inherits Window {
                 LineEdit {
                     text <=> root.note-text;
                     enabled: root.has-selection;
-                    placeholder-text: "Optional note added to the end of the prompt";
+                    placeholder-text: "Optional note, put at {note} or added to the end of the prompt";
                 }
 
                 HorizontalLayout {

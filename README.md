@@ -65,12 +65,53 @@ repository folder first. Prompts longer than the link allows are shortened in th
 check or the task. The **Open Claude in** setting picks which of the two buttons is the main one. **Copy prompt** puts
 the prompt on the clipboard instead, and **Open in Sentry** opens the issue in your browser.
 
-Every prompt starts with the same safety check: Claude first looks at `git status` and the current branch, and stops
-to ask you before switching branches or editing when there are uncommitted changes or another task's branch is checked
-out. It also follows the repository's own CLAUDE.md or AGENTS.md, and never commits or pushes unless you say so.
+Every prompt carries the same safety check unless its template turns it off: Claude first looks at `git status` and
+the current branch, and stops to ask you before switching branches or editing when there are uncommitted changes or
+another task's branch is checked out. It also follows the repository's own CLAUDE.md or AGENTS.md, and never commits
+or pushes unless you say so.
 
 Prompts ask Claude to read the issue with its Sentry tools first, so Claude Code works best with Sentry's MCP server
 added.
+
+### Prompt templates
+
+The prompts come from templates you can change in **Prompt templates...** (in the menu bar menu and in Settings). The
+five actions above are built-in templates: edit them, and **Reset to default** brings back the text Bugbell shipped
+with. **Add template** makes your own, which you can rename, edit and delete. Every template shows up in the Issue
+window's Action list, built-ins first, and works with Start in terminal, Open in Claude Desktop and Copy prompt. Later
+and Ignore stay buttons.
+
+A template is plain text with placeholders that Bugbell fills from the issue. A value Sentry did not send is left
+empty, and a name in braces that is not a placeholder is sent as written (the editor lists it under the text). The
+editor's variables panel lists every placeholder with what it means and its value for a sample issue; click one to
+copy it. Below it, the preview shows the whole prompt for that sample issue.
+
+| Placeholder | Filled with |
+|---|---|
+| `{link}` | The issue's Sentry link |
+| `{short_id}`, `{title}`, `{project}` | The short id, title and Sentry project |
+| `{repo}` | The repository folder mapped to the project |
+| `{culprit}`, `{level}` | Where the error happened and its level |
+| `{events}`, `{users}` | How many events and affected users |
+| `{first_seen}`, `{last_seen}` | When Sentry first and last saw it |
+| `{note}` | Your note from the Issue window; without `{note}` the note is added at the end |
+| `{details}` | The issue header the built-ins start with, leaving out lines Sentry sent no value for |
+| `{safety}` | Where the safety check goes |
+
+**Include safety check** is on for every new template: the check goes where the template has `{safety}`, or first when
+it has none. Turn it off for a template that should send only your own words.
+
+If you usually paste the Sentry link into Claude Code and let the Sentry MCP server read the issue, a template can be
+just that:
+
+```
+{link}
+
+Check this Sentry issue with the Sentry MCP, find the root cause in this repo, and tell me before you change anything.
+```
+
+Templates live in `templates.json` next to `settings.json`. If that file cannot be read, Bugbell shows the error and
+uses the built-ins without changing the file.
 
 ## Install
 
@@ -154,6 +195,7 @@ web-frontend = /path/to/web-frontend
 | Check now | Checks Sentry right away |
 | Pause or Resume | Pause stops all checks until you resume |
 | Settings | Opens Settings |
+| Prompt templates... | Opens the template editor |
 | Quit | Quits Bugbell |
 
 ## Use it from Claude Code (MCP)
@@ -174,7 +216,8 @@ Then, in any Claude Code session, ask what is new. Claude can use these tools:
 | `list_issues` | Lists pending, snoozed or all issues, with the mapped repository folder |
 | `get_issue` | Shows everything Bugbell stored about one issue |
 | `check_now` | Checks Sentry now, with the same rules as the menu bar app |
-| `get_prompt` | Returns the prompt for an action (verify, reproduce, plan, fix, open), safety check included |
+| `list_templates` | Lists the prompt templates: the built-ins and your own, with their ids |
+| `get_prompt` | Returns the prompt for an issue and a template id (`verify`, `reproduce`, `plan`, `fix`, `open` or one of your own), filled in the same way as the Issue window |
 | `set_status` | Marks an issue later, ignored or handled |
 
 The MCP mode never opens a terminal, never changes anything in Sentry and never returns your token. Claude works in
@@ -192,12 +235,13 @@ a short table, ask which issue and action, get the prompt and follow it, safety 
 | File | macOS |
 |---|---|
 | `settings.json` | `~/Library/Application Support/io.github.shibbirweb.bugbell/` |
+| `templates.json` | the same folder, once you change a template |
 | `state.json` | the same folder |
 | Prompt files | `prompts/` in the same folder, one `<short id>-<time>.md` per launch, removed after 30 days |
 
-On Linux the files go to `~/.config/bugbell/` (settings) and `~/.local/share/bugbell/` (state and prompts), and on
-Windows to `%APPDATA%\shibbirweb\bugbell\config\` (settings) and `%APPDATA%\shibbirweb\bugbell\data\`
-(state and prompts).
+On Linux the files go to `~/.config/bugbell/` (settings and templates) and `~/.local/share/bugbell/` (state and
+prompts), and on Windows to `%APPDATA%\shibbirweb\bugbell\config\` (settings and templates) and
+`%APPDATA%\shibbirweb\bugbell\data\` (state and prompts).
 
 ## Privacy
 

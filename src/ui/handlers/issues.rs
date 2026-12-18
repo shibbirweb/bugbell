@@ -7,15 +7,10 @@ use crate::models::issue::{IssueRecord, IssueStatus};
 use crate::services::opener::open_link;
 use crate::support::action::Action;
 use crate::support::errors::AppError;
-use crate::ui::{IssueWindow, UiContext, unix_now, with_context};
+use crate::ui::{UiContext, unix_now, with_context};
 
 pub fn wire(context: &UiContext) {
     let window = &context.issue_window;
-    let action_labels: Vec<SharedString> = launch_actions()
-        .into_iter()
-        .map(|action| SharedString::from(action.label()))
-        .collect();
-    window.set_action_labels(ModelRc::new(VecModel::from(action_labels)));
     window.on_view_changed(|| {
         with_context(|context| {
             context.issue_window.set_status_text(SharedString::new());
@@ -24,22 +19,12 @@ pub fn wire(context: &UiContext) {
     });
     window.on_issue_selected(|issue_index| with_context(|context| show_issue(context, issue_index)));
     window.on_action_selected(|_| with_context(refresh_prompt));
-    window.on_start_in_terminal(|| {
-        with_context(|context| {
-            let action = selected_action(&context.issue_window);
-            take_action(context, action, OpenClaudeIn::Terminal);
-        })
-    });
-    window.on_open_in_claude_desktop(|| {
-        with_context(|context| {
-            let action = selected_action(&context.issue_window);
-            take_action(context, action, OpenClaudeIn::ClaudeDesktop);
-        })
-    });
+    window.on_start_in_terminal(|| with_context(|context| launch(context, OpenClaudeIn::Terminal)));
+    window.on_open_in_claude_desktop(|| with_context(|context| launch(context, OpenClaudeIn::ClaudeDesktop)));
     window.on_copy_prompt(|| with_context(copy_prompt));
     window.on_open_in_sentry(|| with_context(open_in_sentry));
-    window.on_later(|| with_context(|context| take_action(context, Action::Later, OpenClaudeIn::Terminal)));
-    window.on_ignore(|| with_context(|context| take_action(context, Action::Ignore, OpenClaudeIn::Terminal)));
+    window.on_later(|| with_context(|context| change_status(context, Action::Later)));
+    window.on_ignore(|| with_context(|context| change_status(context, Action::Ignore)));
 }
 
 /// Opens on the New view, with the button for the Open Claude in setting as the primary one.
@@ -49,10 +34,17 @@ pub fn open(context: &UiContext) {
     window.set_prefers_claude_desktop(open_claude_in == OpenClaudeIn::ClaudeDesktop);
     window.set_show_all(false);
     window.set_status_text(SharedString::new());
+    show_template_names(context);
     reload(context, None);
     if let Err(error) = window.show() {
         eprintln!("bugbell: cannot show the Issue window: {error}");
     }
+}
+
+/// After the templates were saved: the Action list shows their names again, and the prompt follows the chosen one.
+pub fn templates_changed(context: &UiContext) {
+    show_template_names(context);
+    refresh_prompt(context);
 }
 
 /// Lists the issues of the current view again (New: the pending ones, All assigned: every assigned one) and selects
@@ -122,16 +114,36 @@ fn show_issue(context: &UiContext, issue_index: i32) {
     refresh_prompt(context);
 }
 
-/// Replaces the prompt with the built one for the chosen action; edits made for another action are dropped.
+/// The Action list: every prompt template, built-ins first, then the user's own. The choice is kept while it exists.
+fn show_template_names(context: &UiContext) {
+    let window = &context.issue_window;
+    let template_names: Vec<SharedString> = context
+        .watcher
+        .borrow()
+        .templates()
+        .templates
+        .iter()
+        .map(|template| SharedString::from(template.name.as_str()))
+        .collect();
+    let template_count = i32::try_from(template_names.len()).unwrap_or(0);
+    window.set_action_labels(ModelRc::new(VecModel::from(template_names)));
+    if window.get_selected_action() >= template_count {
+        window.set_selected_action(0);
+    }
+}
+
+/// Replaces the prompt with the one the chosen template gives; edits made for another template are dropped.
 fn refresh_prompt(context: &UiContext) {
     let window = &context.issue_window;
     let Some((issue_id, _)) = listed_issue(context, window.get_selected_issue()) else {
         return;
     };
-    let action = selected_action(window);
-    let preview = context.watcher.borrow().prompt_preview(&issue_id, action);
+    let Some(template_id) = selected_template_id(context) else {
+        return;
+    };
+    let preview = context.watcher.borrow().template_preview(&issue_id, &template_id);
     match preview {
-        Ok(prompt) => window.set_prompt_text(prompt.unwrap_or_default().into()),
+        Ok(prompt) => window.set_prompt_text(prompt.into()),
         Err(error) => {
             window.set_prompt_text(SharedString::new());
             window.set_status_text(error.to_string().into());
@@ -139,25 +151,55 @@ fn refresh_prompt(context: &UiContext) {
     }
 }
 
-fn take_action(context: &UiContext, action: Action, open_claude_in: OpenClaudeIn) {
+/// Opens Claude Code with the prompt as shown (edited or not) for the chosen template.
+fn launch(context: &UiContext, open_claude_in: OpenClaudeIn) {
     let window = &context.issue_window;
     let Some((issue_id, record)) = listed_issue(context, window.get_selected_issue()) else {
         return;
     };
+    let Some(template_id) = selected_template_id(context) else {
+        return;
+    };
     let edited_prompt = window.get_prompt_text().to_string();
     let note_text = window.get_note_text().to_string();
-    let result = context.watcher.borrow_mut().apply_action_in(
+    let result = context.watcher.borrow_mut().apply_template_in(
         &issue_id,
-        action,
+        &template_id,
         open_claude_in,
         Some(edited_prompt.as_str()),
         typed_note(&note_text),
         unix_now(),
     );
+    finish(context, result, Action::OpenSession, open_claude_in, &issue_id, &record);
+}
+
+/// Later or Ignore.
+fn change_status(context: &UiContext, action: Action) {
+    let window = &context.issue_window;
+    let Some((issue_id, record)) = listed_issue(context, window.get_selected_issue()) else {
+        return;
+    };
+    let result =
+        context
+            .watcher
+            .borrow_mut()
+            .apply_action_in(&issue_id, action, OpenClaudeIn::Terminal, None, None, unix_now());
+    finish(context, result, action, OpenClaudeIn::Terminal, &issue_id, &record);
+}
+
+fn finish(
+    context: &UiContext,
+    result: Result<(), AppError>,
+    action: Action,
+    open_claude_in: OpenClaudeIn,
+    issue_id: &str,
+    record: &IssueRecord,
+) {
+    let window = &context.issue_window;
     match result {
         Ok(()) => {
-            reload(context, Some(issue_id.as_str()));
-            window.set_status_text(done_message(context, action, open_claude_in, &record).into());
+            reload(context, Some(issue_id));
+            window.set_status_text(done_message(context, action, open_claude_in, record).into());
         }
         Err(error) => window.set_status_text(error.to_string().into()),
     }
@@ -189,15 +231,14 @@ fn listed_issue(context: &UiContext, issue_index: i32) -> Option<(String, IssueR
     context.listed_issues.borrow().get(issue_position).cloned()
 }
 
-fn launch_actions() -> Vec<Action> {
-    Action::all().into_iter().filter(|action| action.is_launch()).collect()
-}
-
-fn selected_action(window: &IssueWindow) -> Action {
-    usize::try_from(window.get_selected_action())
-        .ok()
-        .and_then(|action_position| launch_actions().get(action_position).copied())
-        .unwrap_or(Action::VerifyReal)
+fn selected_template_id(context: &UiContext) -> Option<String> {
+    let template_position = usize::try_from(context.issue_window.get_selected_action()).unwrap_or(0);
+    let watcher = context.watcher.borrow();
+    let templates = &watcher.templates().templates;
+    templates
+        .get(template_position)
+        .or_else(|| templates.first())
+        .map(|template| template.id.clone())
 }
 
 fn typed_note(note_text: &str) -> Option<&str> {

@@ -7,6 +7,7 @@ use crate::actions::settings_form::{
 };
 use crate::actions::sync_login_item::sync_login_item;
 use crate::jobs::check_assignments::PollCommand;
+use crate::ui::handlers;
 use crate::ui::{SettingsWindow, UiContext, with_context};
 
 pub fn wire(context: &UiContext) {
@@ -16,6 +17,7 @@ pub fn wire(context: &UiContext) {
     window.on_save(|| with_context(save));
     window.on_test_connection(|| with_context(test_connection));
     window.on_remove_token(|| with_context(remove_token));
+    window.on_open_templates(|| with_context(handlers::templates::open));
     window.on_cancel(|| {
         with_context(|context| {
             let _ = context.settings_window.hide();

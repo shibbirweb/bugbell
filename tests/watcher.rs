@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use app::actions::build_prompt::action_instructions;
 use app::config::settings::{OpenClaudeIn, ProjectMapping, Settings};
+use app::config::templates::Templates;
 use app::models::issue::{AppState, IssueStatus};
 use app::services::watcher::{PollOutcome, Watcher, WatcherServices, fetch_assignments};
 use app::support::action::Action;
@@ -680,4 +681,114 @@ fn assigned_issues_is_empty_before_the_first_poll() {
     let setup = Setup::new("watcher-assigned-empty");
 
     assert_eq!(setup.watcher.assigned_issues(), Ok(Vec::new()));
+}
+
+/// The built-ins plus the README's sample user template, `custom-1`.
+fn templates_with_link_template() -> Templates {
+    let mut templates = Templates::default();
+    let template_id = templates.add("Sentry link");
+    templates
+        .update(
+            &template_id,
+            "Sentry link",
+            "{link}\n\nCheck this Sentry issue with the Sentry MCP.",
+            true,
+        )
+        .unwrap();
+    templates
+}
+
+#[test]
+fn a_user_template_opens_the_terminal_with_its_prompt_and_marks_handled() {
+    let mut setup = Setup::new("watcher-user-template").with_pending_issue_two();
+    setup.watcher.update_templates(templates_with_link_template());
+
+    setup
+        .watcher
+        .apply_template_in("2", "custom-1", OpenClaudeIn::Terminal, None, Some("Be brief."), 1_000)
+        .unwrap();
+
+    let prompt_file = setup.data_dir().join("prompts").join("WEB-2-1000.md");
+    let prompt = fs::read_to_string(&prompt_file).unwrap();
+    assert!(prompt.starts_with("Safety:\n"));
+    assert!(prompt.ends_with(
+        "https://acme.sentry.example/issues/2/\n\nCheck this Sentry issue with the Sentry MCP.\n\nNote from me:\nBe brief."
+    ));
+    assert_eq!(setup.launch_count(), 1);
+    assert_eq!(setup.state().issues["2"].status, IssueStatus::Handled);
+}
+
+#[test]
+fn a_user_template_opens_claude_desktop_with_its_prompt() {
+    let mut setup = Setup::new("watcher-user-template-desktop").with_pending_issue_two();
+    setup.watcher.update_templates(templates_with_link_template());
+
+    setup
+        .watcher
+        .apply_template_in("2", "custom-1", OpenClaudeIn::ClaudeDesktop, None, None, 1_000)
+        .unwrap();
+
+    let desktop_launches = setup.desktop_launches();
+    assert_eq!(desktop_launches.len(), 1);
+    assert!(desktop_launches[0].1.contains("https://acme.sentry.example/issues/2/"));
+    assert!(desktop_launches[0].1.contains("Safety:"));
+    assert_eq!(setup.state().issues["2"].status, IssueStatus::Handled);
+}
+
+#[test]
+fn template_preview_fills_a_user_template_and_keeps_the_note_placeholder() {
+    let mut setup = Setup::new("watcher-template-preview").with_pending_issue_two();
+    let mut templates = Templates::default();
+    let template_id = templates.add("Link");
+    templates
+        .update(&template_id, "Link", "{short_id} in {repo}: {note}", false)
+        .unwrap();
+    setup.watcher.update_templates(templates);
+
+    let preview = setup.watcher.template_preview("2", &template_id).unwrap();
+
+    assert_eq!(preview, format!("WEB-2 in {}: {{note}}", setup.repo_dir().display()));
+}
+
+#[test]
+fn an_edited_built_in_is_used_by_its_action() {
+    let mut setup = Setup::new("watcher-edited-built-in").with_pending_issue_two();
+    let mut templates = Templates::default();
+    templates
+        .update("fix", "Fix it", "{short_id}: fix it my way.", false)
+        .unwrap();
+    setup.watcher.update_templates(templates);
+
+    assert_eq!(
+        setup.watcher.prompt_preview("2", Action::Fix),
+        Ok(Some("WEB-2: fix it my way.".to_string()))
+    );
+    setup.watcher.apply_action("2", Action::Fix, None, None, 1_000).unwrap();
+    let prompt = fs::read_to_string(setup.data_dir().join("prompts").join("WEB-2-1000.md")).unwrap();
+    assert_eq!(prompt, "WEB-2: fix it my way.");
+}
+
+#[test]
+fn an_unknown_template_is_an_error_and_changes_nothing() {
+    let mut setup = Setup::new("watcher-unknown-template").with_pending_issue_two();
+    let state_before = setup.state_file_text();
+
+    let result = setup
+        .watcher
+        .apply_template_in("2", "custom-9", OpenClaudeIn::Terminal, None, None, 1_000);
+
+    assert_eq!(
+        result,
+        Err(AppError::UnknownTemplate {
+            template_id: "custom-9".to_string()
+        })
+    );
+    assert_eq!(
+        setup.watcher.template_preview("2", "custom-9"),
+        Err(AppError::UnknownTemplate {
+            template_id: "custom-9".to_string()
+        })
+    );
+    assert_eq!(setup.state_file_text(), state_before);
+    assert_eq!(setup.launch_count(), 0);
 }

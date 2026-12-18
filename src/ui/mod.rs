@@ -29,6 +29,7 @@ pub struct UiContext {
     pub poll_commands: Sender<PollCommand>,
     pub settings_window: SettingsWindow,
     pub issue_window: IssueWindow,
+    pub templates_window: TemplatesWindow,
     pub tray: RefCell<Option<Tray>>,
     pub watch_status: RefCell<WatchStatus>,
     pub listed_issues: RefCell<Vec<(String, IssueRecord)>>,
@@ -49,6 +50,7 @@ pub fn run(configured_app: App) -> Result<(), slint::PlatformError> {
     } = configured_app;
     let settings_window = SettingsWindow::new()?;
     let issue_window = IssueWindow::new()?;
+    let templates_window = TemplatesWindow::new()?;
     let poll_commands = start_polling(
         services.issue_source.clone(),
         services.secret_store.clone(),
@@ -65,6 +67,7 @@ pub fn run(configured_app: App) -> Result<(), slint::PlatformError> {
         poll_commands,
         settings_window,
         issue_window,
+        templates_window,
         tray: RefCell::new(None),
         watch_status: RefCell::new(WatchStatus {
             last_error: startup_error,
@@ -72,12 +75,7 @@ pub fn run(configured_app: App) -> Result<(), slint::PlatformError> {
         }),
         listed_issues: RefCell::new(Vec::new()),
     });
-    CONTEXT.with(|cell| *cell.borrow_mut() = Some(context));
-
-    with_context(|context| {
-        handlers::settings::wire(context);
-        handlers::issues::wire(context);
-    });
+    install(context);
     tray::forward_menu_events();
     // The macOS tray must be created on the main thread once the event loop runs.
     slint::Timer::single_shot(Duration::from_millis(0), || with_context(|context| context.start()));
@@ -85,6 +83,16 @@ pub fn run(configured_app: App) -> Result<(), slint::PlatformError> {
     let run_result = slint::run_event_loop_until_quit();
     with_context(|context| context.send_poll_command(PollCommand::Quit));
     run_result
+}
+
+/// Keeps the UI context for this thread and wires the windows' callbacks to their handlers.
+pub fn install(context: Rc<UiContext>) {
+    CONTEXT.with(|cell| *cell.borrow_mut() = Some(context));
+    with_context(|context| {
+        handlers::settings::wire(context);
+        handlers::issues::wire(context);
+        handlers::templates::wire(context);
+    });
 }
 
 /// Runs `action` with the UI context. The `Rc` is cloned out first, so `action` may call `with_context` again.

@@ -23,6 +23,7 @@ export component SettingsWindow inherits Window {
     callback test-connection();
     callback remove-token();
     callback cancel();
+    callback open-templates();
 
     VerticalBox {
         GridBox {
@@ -160,6 +161,13 @@ export component SettingsWindow inherits Window {
                 enabled: !root.is-testing;
                 clicked => {
                     root.test-connection();
+                }
+            }
+
+            Button {
+                text: "Prompt templates...";
+                clicked => {
+                    root.open-templates();
                 }
             }
 

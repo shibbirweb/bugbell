@@ -6,6 +6,7 @@ pub enum AppError {
     Io { path: PathBuf, message: String },
     CorruptFile { path: PathBuf, message: String },
     UnknownIssue { issue_id: String },
+    UnknownTemplate { template_id: String },
     InvalidMapping { line_number: usize, message: String },
     NoHomeDir,
     NotSetUp,
@@ -43,6 +44,7 @@ impl fmt::Display for AppError {
                 write!(formatter, "{} is not valid: {message}", path.display())
             }
             AppError::UnknownIssue { issue_id } => write!(formatter, "issue {issue_id} is not tracked"),
+            AppError::UnknownTemplate { template_id } => write!(formatter, "no prompt template with id {template_id}"),
             AppError::InvalidMapping { line_number, message } => write!(formatter, "line {line_number}: {message}"),
             AppError::NoHomeDir => write!(formatter, "cannot find the home folder for the app data"),
             AppError::NotSetUp => write!(formatter, "Set up in Settings: add the Sentry token and org slug"),

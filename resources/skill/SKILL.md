@@ -1,6 +1,6 @@
 ---
 name: bugbell
-description: Work on the Sentry issues assigned to you through Bugbell's MCP server. Use when the user asks what is new in Sentry, which issues are assigned to them, what Bugbell found, or wants to verify, reproduce, plan, fix or open one of those issues in this session. Needs the Bugbell MCP server (bugbell mcp) added to Claude Code.
+description: Work on the Sentry issues assigned to you through Bugbell's MCP server. Use when the user asks what is new in Sentry, which issues are assigned to them, what Bugbell found, or wants to verify, reproduce, plan, fix or open one of those issues in this session, with a built-in prompt or one of their own prompt templates. Needs the Bugbell MCP server (bugbell mcp) added to Claude Code.
 license: MIT
 compatibility: Claude Code with the Bugbell MCP server added, for example `claude mcp add --scope user bugbell -- <path to bugbell> mcp`.
 ---
@@ -18,10 +18,18 @@ resolves, assigns or edits anything there, and none opens a terminal. The work h
 | `check_now` | Ask Sentry now. Returns the issues that just became pending. |
 | `list_issues` | Read Bugbell's list. `status`: `pending` (default), `snoozed` or `all`. |
 | `get_issue` | Read everything Bugbell stores about one issue, by `issue_id`. |
-| `get_prompt` | Get the task prompt for an issue: `issue_id`, `action` (`verify`, `reproduce`, `plan`, `fix`, `open`), optional `note`. |
+| `list_templates` | List the prompt templates: the built-ins (`verify`, `reproduce`, `plan`, `fix`, `open`) and the user's own, with `template_id` and `name`. |
+| `get_prompt` | Get the task prompt for an issue: `issue_id`, `action` (a `template_id` from `list_templates`, built-in or the user's own), optional `note`. The template's placeholders (`{link}`, `{repo}`, `{note}` and others) come back filled in. |
 | `set_status` | Set an issue to `later` (snooze), `ignore` or `handled` in Bugbell. Changes nothing in Sentry. |
 
 With the server added as `bugbell`, the tools appear as `mcp__bugbell__<tool>`.
+
+Templates are text with placeholders that Bugbell fills from the issue: `{link}`, `{short_id}`, `{title}`,
+`{project}`, `{repo}`, `{culprit}`, `{level}`, `{events}`, `{users}`, `{first_seen}`, `{last_seen}` and `{note}`.
+Two more shape the prompt:
+
+- `{details}`: the issue header the built-ins start with, leaving out lines Sentry sent no value for.
+- `{safety}`: where the safety check goes. Without it, a template that includes the safety check gets it first.
 
 ## Steps
 
@@ -38,14 +46,17 @@ With the server added as `bugbell`, the tools appear as `mcp__bugbell__<tool>`.
    - fix: find the root cause and make the smallest fix on a new branch, then stop before committing.
    - open: summarize the issue and wait for instructions.
    - later or ignore: call `set_status` with `later` or `ignore` and stop.
+   - the user's own templates: call `list_templates` and offer them by name too.
    Offer to pass the user's own words as `note`.
-4. Call `get_prompt` with the issue id, the action and the note. Read the prompt to the end before doing anything.
+4. Call `get_prompt` with the issue id, the template id as `action` and the note. Read the prompt to the end before
+   doing anything. A user template may be only the Sentry link and a few instructions: then read the issue with the
+   Sentry tools first.
 5. If the issue's repo folder is not the folder this session runs in, tell the user and ask whether to continue here or
    start Claude Code in that folder. Do not change folders on your own.
-6. Follow the prompt in this session. Its safety rules come first: before switching branches or editing any file, run
-   `git status` and check the current branch; if there are uncommitted changes, or the branch belongs to another
-   task, stop and ask the user what to do. Follow the repository's own instructions (CLAUDE.md or AGENTS.md). Do not
-   commit or push unless the user says so.
+6. Follow the prompt in this session. Its safety rules, when the template includes them, come first: before
+   switching branches or editing any file, run `git status` and check the current branch; if there are
+   uncommitted changes, or the branch belongs to another task, stop and ask the user what to do. Follow the
+   repository's own instructions (CLAUDE.md or AGENTS.md). Do not commit or push unless the user says so.
 7. Call `set_status` with `handled` only after the user confirms the work on the issue has started. Do not mark it
    handled on your own.
 
