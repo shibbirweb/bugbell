@@ -15,6 +15,7 @@ import {
   tiles,
   type TileCategory,
 } from "@/components/architecture/diagram-data";
+import { DiagramViewport } from "@/components/architecture/diagram-viewport";
 import { SectionHeading } from "@/components/section-heading";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -152,8 +153,8 @@ export function Architecture() {
         </SectionHeading>
 
         <div className="mt-12 rounded-2xl border bg-card p-4 shadow-[0_24px_60px_-36px_rgba(31,36,48,0.3)] sm:p-6">
-          <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-            <svg viewBox="0 0 960 460" role="img" className="block w-full min-w-[720px] font-sans">
+          <DiagramViewport>
+            <svg viewBox="0 0 960 460" role="img" className="block h-full w-full font-sans">
               <title>How Bugbell helps</title>
               <desc>{diagramDescription}</desc>
               <defs>
@@ -288,7 +289,7 @@ export function Architecture() {
               ) : null}
               <circle ref={dotRef} r={5} fill="var(--bell)" opacity={isDotVisible ? 1 : 0} />
             </svg>
-          </div>
+          </DiagramViewport>
 
           <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted-foreground">
             {legend.map((legendItem) => (
