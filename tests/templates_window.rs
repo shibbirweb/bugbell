@@ -29,18 +29,8 @@ fn the_templates_window_saves_what_the_user_typed_through_its_buttons() {
     let window = &context.templates_window;
 
     assert_eq!(window.get_variables().row_count(), 14);
-    let variable_rows: Vec<String> = ElementQuery::from_root(window)
-        .match_descendants()
-        .match_predicate(|element| {
-            element.accessible_role() == Some(AccessibleRole::Button)
-                && element.accessible_label().is_some_and(|label| label.starts_with('{'))
-        })
-        .find_all()
-        .iter()
-        .filter_map(|element| element.accessible_label().map(|label| label.to_string()))
-        .collect();
-    assert_eq!(variable_rows.first().map(String::as_str), Some("{link}"));
-    press(window, "{link}");
+    assert_eq!(window.get_variables().row_data(0).unwrap().placeholder, "{link}");
+    window.invoke_copy_variable(0);
     assert!(
         window.get_status_text().contains("{link}"),
         "{}",
@@ -133,21 +123,20 @@ fn type_into(window: &TemplatesWindow, field_position: usize, text: &str) {
     fields[field_position].set_accessible_value(text);
 }
 
+/// What a click on a row of the template list does: it becomes the current row and the list reports the change.
+/// The list creates its rows only when it is drawn, which the testing backend does not do.
 fn select_row(window: &TemplatesWindow, row_text: &str) {
-    let row = ElementHandle::find_by_accessible_label(window, row_text)
-        .find(|element| element.accessible_item_selectable() == Some(true))
+    let row_index = listed_rows(window)
+        .iter()
+        .position(|listed_row| listed_row == row_text)
         .unwrap_or_else(|| panic!("no row {row_text}"));
-    row.invoke_accessible_default_action();
+    let row_index = i32::try_from(row_index).unwrap();
+    window.set_selected_template(row_index);
+    window.invoke_template_selected(row_index);
 }
 
 fn listed_rows(window: &TemplatesWindow) -> Vec<String> {
-    ElementQuery::from_root(window)
-        .match_descendants()
-        .match_predicate(|element| element.accessible_item_selectable() == Some(true))
-        .find_all()
-        .iter()
-        .filter_map(|element| element.accessible_label().map(|label| label.to_string()))
-        .collect()
+    window.get_templates().iter().map(|row| row.text.to_string()).collect()
 }
 
 fn saved_template(config_dir: &Path, template_id: &str) -> PromptTemplate {
