@@ -54,6 +54,7 @@ The maintainer's org, project and folder names (private file) belong in the main
 - Issues: each part has a GitHub issue (Parts table, Issue column). Commits reference their part's issue: `feat:[#N] <summary>` (or `fix:[#N] <summary>`).
 - Parallel parts (D21): work only in your own worktree and branch; commit there, never on `main`, never merge. Shared plan files: re-read README just before writing; tick only your own Status line and add your own block to Handoff headed `Part <n>:` instead of replacing the other part's. New facts use your own id range: part N uses F<N>01 onward (part 3: F301, F302, ...). Run `cargo clean` in your worktree at the end.
 - Keep the laptop light (D22): in a worktree, never run `cargo build`, `cargo test`, `cargo clippy` or `cargo check` locally. Where a part file says to run tests or clippy, push the branch and read GitHub Actions instead (`gh run watch` on the run for your branch, `gh run view <id> --log-failed` on failure), fix, push again. `cargo fmt` is fine locally. A local build is allowed only for a step that needs the user to click or watch the running app (parts 5, 6 step 8, 7), only after CI is green, only when the advisor says no other part is building, and is followed by `cargo clean`.
+- Merge safety for parallel parts (D27): each parallel part owns its own files. Parts 3 and 4: only their `src/` and `tests/` files, plus one line each in `Cargo.toml` dependencies, `src/support/errors.rs` and `mod.rs` files. Part 8: `.github/workflows/ci.yml`, `release.yml`, `.github/scripts/`, `CHANGELOG.md`, the `version` line of `Cargo.toml`, and one rule line in `AGENTS.md`; never `README.md`. Part 8c: `website/` and its `.gitignore` lines only, until 8b is merged. Part 8b: `README.md`, `LICENSE.md`, `THIRD_PARTY_NOTICES.md`, `resources/icons/`, `resources/readme/`, `site/`, `.github/workflows/pages.yml`, and one Style line in `AGENTS.md`. Touch nothing owned by another part running at the same time.
 - Rust style: `cargo fmt` clean, `cargo clippy --all-targets -- -D warnings` clean, `if` always with braces (Rust requires it), name parameters after the thing they hold (`issue_id`, not `id`).
 - Default every field read from the Sentry JSON so a missing key never errors (`#[serde(default)]`, `Option<T>`).
 - No em-dash characters in any file.
@@ -208,9 +209,11 @@ Keychain entry: service `bugbell`, account `sentry-token`.
 | 6 | #6 | `part-06-mcp-and-skill.md` | `<binary> mcp` stdio MCP server over the app's state, a cross-process state lock, and `skill/SKILL.md` |
 | 7 | #7 | `part-07-packaging.md` | macOS `.app` bundle script, start at login, memory and size measured |
 | 8 | #8 | `part-08-release-workflow.md` | Release workflow (D23): automatic version bump, CHANGELOG section as release notes, macOS arm64 and Intel zips; Windows and Linux jobs written but off |
+| 8b | #9 | `part-08b-readme-and-diagram.md` | README with logo header, LICENSE.md, THIRD_PARTY_NOTICES.md, logo SVGs, interactive diagram page and static SVG, Pages workflow (D27) |
+| 8c | #12 | `part-08c-landing-page.md` | Next.js static landing page in `website/` with shadcn/ui, Magic UI and Motion, deployed to GitHub Pages with the diagram at `/diagram/` (D28) |
 | 9 | #9 | `part-09-docs-and-check.md` | README, LICENSE, third-party notices, full test and lint run, end-to-end checks in `checks.md` |
 
-Parallel runs (D21): parts 3 and 4 may run at the same time after part 2; parts 5 and 6 after 3 and 4 are merged; parts 7 and 8 after 5 and 6 are merged. Part 9 runs alone, last. Parallel parts each run in their own git worktree at `worktrees/part-<n>` (git-ignored) on branch `part-<n>`, created by the advisor with `git worktree add`; the advisor merges them into `main` once both pass their checks and CI, then removes each worktree (`git worktree remove`) and its local build output so no `target/` is left behind.
+Parallel runs (D21, D27): parts 3 and 4 may run at the same time after part 2, and parts 8 and 8b need no Rust code from them, so they run alongside 3 and 4. Parts 5 and 6 after 3 and 4 are merged; part 7 after 5 and 6 are merged. Part 9 runs alone, last. Parallel parts each run in their own git worktree at `worktrees/part-<n>` (git-ignored) on branch `part-<n>`, created by the advisor with `git worktree add`; the advisor merges them into `main` once both pass their checks and CI, then removes each worktree (`git worktree remove`) and its local build output so no `target/` is left behind.
 
 ## Status
 
@@ -218,11 +221,13 @@ Parallel runs (D21): parts 3 and 4 may run at the same time after part 2; parts 
 - [x] Part 1 scaffold and spike (2026-12-18)
 - [x] Part 2 domain and state (2026-12-18)
 - [ ] Part 3 Sentry client
-- [ ] Part 4 prompts and launcher
+- [x] Part 4 prompts and launcher (2026-12-18, merged into `main`)
 - [ ] Part 5 UI and tray
 - [ ] Part 6 MCP and skill
 - [ ] Part 7 packaging
-- [ ] Part 8 release workflow
+- [x] Part 8 release workflow (2026-12-18, merged into `main`)
+- [ ] Part 8b README, license and diagram
+- [ ] Part 8c landing page
 - [ ] Part 9 docs and check
 
 ## Decisions
@@ -253,6 +258,10 @@ Parallel runs (D21): parts 3 and 4 may run at the same time after part 2; parts 
 - D24 (2026-12-18): the app README shows a user-facing architecture diagram made with the architecture-diagram skill: a static SVG in the README (GitHub runs no scripts there) linking to the interactive version in `site/index.html`, served by GitHub Pages. Reason: the user wants an interactive diagram that shows people how Bugbell helps.
 - D25 (2026-12-18): the logo is a ladybug shaped like a bell: `assets/tray-template.svg` (one colour, used as a macOS template image in the menu bar) and `assets/app-icon.svg` (colour, for the app, README and releases), drafted by the planner and approved by the user on 2026-12-18. The app README opens with the logo, a tagline and the menu bar icon (part 9). PNGs are rendered once and committed, so the build needs no SVG library. Reason: the user asked for a Bugbell logo in the tray menu.
 - D26 (2026-12-18): the plan moved from the maintainer's workspace into this repository at `docs/plan/`, with private details (Sentry values, local paths, private-name list) in the git-ignored `docs/plan/private.local.md`. Reason: the user wanted the plan inside the project; the repository is public.
+- D27 (2026-12-18): parts 8 (release workflow) and the new 8b (README, license, diagram) run now, beside 3 and 4, since builds happen on CI and neither needs their code; part 8 calls `scripts/bundle-macos.sh`, which part 7 writes later, and part 9 keeps only the final README details and the end-to-end checks. Reason: the user asked to run more parts at the same time now that the laptop builds nothing.
+- D28 (2026-12-18): a landing page in `website/`: Next.js static export with basePath `/bugbell`, shadcn/ui, Magic UI for ready-made animated pieces and Motion for custom animation, light and reduced-motion friendly, deployed to GitHub Pages; the interactive diagram moves to `/diagram/` inside it. It runs now beside the others, touching only `website/` until part 8b is merged. The user asked to watch it locally, so its session runs `npm install` once (after the user's yes) and the Next.js dev server; builds stay on CI. Reason: the user wants a free static site under their GitHub Pages and chose these libraries for flexible, fast animation.
+- D29 (2026-12-18): the website uses Bun instead of npm (`bun install`, `bun dev`, `bun run build`, `bun.lock`, `oven-sh/setup-bun` in CI). Reason: the user asked for Bun.
+- D30 (2026-12-18): the website follows the golden ratio everywhere: 61.8 / 38.2 layout splits, Fibonacci spacing (2 to 144 px), a type scale by phi from 16 px with 1.618 line height, 1.618:1 aspect ratios, and durations from the same scale, all as shared design tokens. Reason: the user asked for a golden ratio structure across the site.
 
 ## Handoff
 
@@ -273,4 +282,43 @@ Each part replaces this section when it ends.
 - Disk: `target/` was 1.8G (`du -sh target`); `cargo clean` removed 5184 files, 1.8GiB. App folder is now 416K.
 - Decisions: none new. D18 and D19 applied.
 - Files: `Cargo.toml` (lib `app`, serde 1.0.230, serde_json 1.0.157, directories 6.0.0), `Cargo.lock`, `build.rs`, `rustfmt.toml`, `AGENTS.md`, `CLAUDE.md`, `resources/ui/app.slint` (moved from `ui/`), `src/lib.rs`, `src/testing.rs`, `src/actions/{mod,reconcile_assignments}.rs`, `src/config/{mod,paths,settings}.rs`, `src/models/{mod,issue}.rs`, `src/services/{mod,keychain,notifier,sentry,terminal}.rs`, `src/support/{mod,action,errors,json_file}.rs`, `tests/{reconcile,issue_state,settings}.rs`; `docs/plan/facts.md` (F19 to F21), this README (Architecture `support/` line, Status, Handoff).
+- Open questions: none.
+
+Part 4:
+- Done (2026-12-18), in worktree `worktrees/part-4` on branch `part-4`: commit `4141c8b feat:[#4] add action prompts, prompt files, terminal launcher and Watcher`, pushed; CI run 50319014908 green (fmt, clippy, 81 tests: `tests/prompts.rs` 10, `tests/terminal.rs` 13, `tests/watcher.rs` 20). No local build (D22); `target/` never existed in the worktree, so no `cargo clean` was needed.
+- Left: the advisor merges `part-4` into `main` together with part 3 (expect a small merge in `src/support/errors.rs`). The manual Terminal check (step 6) passed: the user saw both prompt lines in the new window (F404).
+- Results to carry forward (API for parts 5 and 6):
+  - `build_prompt(action, issue, repo_path: Option<&Path>, note: Option<&str>) -> Option<String>` (None for Later and Ignore; `repo_path` None leaves out the Repository line). Also `action_instructions`, `safety_rules`, `append_note`. Header lines with no value are left out, never printed empty.
+  - `actions/take_issue_action.rs`: `plan_issue_action(..) -> IssueActionPlan { UpdateStatus | Launch { repo_path, prompt } }`, `preview_prompt`, `find_repo_path`. A non-blank edited prompt replaces the built one; the note is appended to either.
+  - `services/terminal.rs`: `TargetOs { MacOs, Linux { terminal }, Windows }`, `LinuxTerminal` (x-terminal-emulator `-e`, gnome-terminal `--`, konsole `-e`, xterm `-e`, searched in that order), `CommandSpec`, `launch_command`, `find_linux_terminal(&[PathBuf])`, `write_prompt_file(prompts_dir, short_id, prompt, now)` (name `<short_id>-<now>.md`, short id reduced to `[A-Za-z0-9_-]`, deletes prompt files whose name time is more than 30 days old), `TerminalLauncher::for_this_os()` / `new(Option<TargetOs>)`. `open` errors before spawning on a missing repo folder (`RepoFolderMissing`) or no terminal (`NoTerminal`); it does not wait for or check the child's exit code (a declined macOS Automation prompt is silent, F402).
+  - `services/watcher.rs`: `WatcherServices { issue_source, secret_store, notifier, launcher }` as `Arc<dyn Trait + Send + Sync>`; `Watcher::new(data_dir, settings, services)`, `settings()`, `update_settings`, `fetch_now()`, `apply_poll(fetch_result, now) -> PollOutcome { pending_count, last_error }`, `apply_action(issue_id, action, edited_prompt, note, now)`, `prompt_preview(issue_id, action) -> Result<Option<String>>`; free fn `fetch_assignments(source, secret_store, settings)` for the poll thread (no org slug or no token gives `NotSetUp` without a request). The Watcher reloads `state.json` before every change and saves after, so it keeps no stale copy (helps part 6). It keeps the last fetched `Issue`s in memory for full prompt headers; before the first fetch of a run it builds the header from the saved record.
+  - New `AppError` variants (own lines at the end of the enum and of `Display`): `NotSetUp`, `UnmappedProject { project }` ("No repo folder mapped for project X"), `RepoFolderMissing { repo_path }`, `NoTerminal`, `LaunchFailed { program, message }`. Expect a small merge with part 3 in `src/support/errors.rs`.
+  - `FakeNotifier` and `FakeLauncher` in `src/testing.rs` gained `fail_with: Option<AppError>` (last field, `Default` still works).
+  - Windows and Linux command shapes are tested only as strings; neither was run on a real system. On Windows, PowerShell 5.1 may mangle double quotes inside the prompt when it passes it to a native `claude`; check when Windows builds start.
+- Decisions: none new.
+- Files: `src/actions/{build_prompt,take_issue_action,mod}.rs`, `src/services/{terminal,watcher,mod}.rs`, `src/support/errors.rs`, `src/testing.rs`, `tests/{prompts,terminal,watcher}.rs`; `docs/plan/facts.md` (F401 to F404), this README (Status line, this block).
+- Open questions: none.
+
+Part 8:
+- Done (2026-12-18), in worktree `worktrees/part-8` on branch `part-8`: commit `bd939e8 feat:[#8] add the Release workflow, CHANGELOG.md and its check script`, pushed; CI run 50318973728 green (`fmt, clippy, test` and the new `changelog` job). The part file says "nothing pushed"; the advisor's brief and D22 replace that with "push the branch, never tag or run Release". No tag, no release, Release workflow never run. No local build; `target/` never existed in the worktree.
+- Files: `.github/workflows/release.yml` (new), `.github/workflows/ci.yml` (new `changelog` job on `ubuntu-latest`; commented `test-linux` and `test-windows` jobs), `.github/scripts/changelog-section.sh` (new: `check`, `print <version|Unreleased>`, `release <version> <date>`), `CHANGELOG.md` (new, Features list for parts 1 to 7), `Cargo.toml` (only `version = "0.0.0"`), `AGENTS.md` (one rule line at the end of "Git and pull requests"). `README.md` untouched. `Cargo.lock` left alone on purpose (merge safety with parts 3 and 4): it still says `bugbell 0.1.0`, which cargo rewrites on the next build; the Release prepare job runs `cargo update --workspace` before committing, and the build jobs use `--locked`.
+- Release flow (D23): `workflow_dispatch` with `bump` (patch, minor, major), only from `main`. `prepare` (ubuntu): checks CHANGELOG, reads the `[package]` version, bumps it, moves `## [Unreleased]` to `## [X.Y.Z] - <UTC date>` (fails when Unreleased has no `- ` item), sets Cargo.toml, `cargo update --workspace`, rewrites `Bugbell-<old>-` and `releases/download/v<old>/` in README.md, commits `chore(release): vX.Y.Z` as `github-actions[bot]`, annotated tag `vX.Y.Z`, `git push --atomic` of main and the tag. If the tag for the current Cargo.toml version exists but has no GitHub release, it skips the bump and finishes that version. `macos` matrix on `macos-latest` (aarch64 and x86_64, F801) builds `--release --locked --target`, runs the bundle script, `codesign --verify`, zips with `ditto -c -k --keepParent`, writes `.sha256`; `universal` joins the two binaries with `lipo` and bundles again; `windows` and `linux` have `if: false`; `publish` creates (or, on a re-run, updates with `--clobber`) release `vX.Y.Z` titled `vX.Y.Z` with the CHANGELOG section as notes.
+- Release assets (part 9 uses these names in README Install): `Bugbell-X.Y.Z-macos-arm64.zip`, `Bugbell-X.Y.Z-macos-x86_64.zip`, `Bugbell-X.Y.Z-macos-universal.zip`, each with a `.zip.sha256`. Each zip holds `Bugbell.app`. Later: `Bugbell-X.Y.Z-windows-x86_64.zip`, `Bugbell-X.Y.Z-linux-x86_64.tar.gz`. Write the README names with the version in Cargo.toml at the time (`0.0.0` until the first release) and download links as `releases/download/vX.Y.Z/...`, so the bump rewrites them; or link to the releases page without versions.
+- Contract for part 7 (`scripts/bundle-macos.sh` does not exist yet): `release.yml` calls `scripts/bundle-macos.sh <path to the release binary>` (for example `target/aarch64-apple-darwin/release/bugbell`, or the `lipo` output); the script must be executable, must not build or pick the binary itself, and must leave an ad-hoc-signed `dist/Bugbell.app` (version from Cargo.toml). The job fails with a clear error while the script is missing. If part 7 chooses another interface, update the two "Bundle Bugbell.app" steps in `release.yml`.
+- First open note: part 8b's README (branch `part-8b`, line 76) says Open Anyway in System Settings, Privacy & Security, or `xattr -dr com.apple.quarantine /Applications/Bugbell.app`. That matches this build (ad hoc signed by the bundle script, not notarized, `Bugbell.app` inside the zip). Notarization is a commented step in the `macos` job naming `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_PASSWORD`, `DEVELOPER_ID_P12` and `DEVELOPER_ID_P12_PASSWORD`.
+- README "Releasing" text for part 9, ready to paste:
+
+  ```markdown
+  ## Releasing
+
+  Releases are made only by the Release workflow in GitHub Actions; nothing is released by hand.
+
+  1. As you work, add a line for every user-visible change under `## [Unreleased]` in `CHANGELOG.md`, in `### Features` or `### Fixes`.
+  2. Open the repository's **Actions** tab, choose **Release**, click **Run workflow** on `main` and pick `patch`, `minor` or `major`.
+  3. The workflow does the rest: it bumps the version in `Cargo.toml`, turns the Unreleased section into the new version's section, commits and tags `chore(release): vX.Y.Z`, builds the macOS zips (Apple Silicon, Intel and universal, each with a SHA-256 file) and publishes the GitHub release with that CHANGELOG section as its notes.
+
+  If a run fails after the tag was pushed, run the workflow again: it finishes the same version instead of bumping again.
+  ```
+- Left and checks for the advisor: merge `part-8` with the others (touches no file of parts 3, 4, 8b or 8c apart from separate lines in `AGENTS.md` and `Cargo.toml`). The first Release run is the first real test of the prepare push, the x86_64 cross build and the bundle script; it needs part 7 merged first. If `main` gets branch protection, the `github-actions[bot]` push in `prepare` needs an exception. The first run with `bump: minor` gives `0.1.0`.
+- Decisions: none new. Facts F801 to F803.
 - Open questions: none.

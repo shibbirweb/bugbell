@@ -27,16 +27,16 @@ A GitHub Actions release workflow in the app repo that builds the macOS app for 
    - Windows and Linux jobs present with `if: false` and a comment saying what turns them on (Windows: zip of the `.exe`; Linux: `.tar.gz` and later AppImage or `.deb`);
    - publish job: create the GitHub release `vX.Y.Z` titled `vX.Y.Z`, with that version's CHANGELOG section as the release notes (from the script above), and upload all files.
    - Re-running after a failure must be safe: skip the bump if tag `vX.Y.Z` already exists and the version already matches, then finish the build and release.
-4. Signing: ad hoc only (D14). Add to the app README a short "First open on macOS" note: right click, Open, or `xattr -dr com.apple.quarantine <app>`. Leave a commented `notarize` step with the secrets it would need (`APPLE_ID`, team id, app password, Developer ID certificate) for later.
-5. `CHANGELOG.md` in Keep a Changelog style with `## [Unreleased]` and `### Features` / `### Fixes` lists describing what parts 1 to 7 built; version `0.0.0` in `Cargo.toml`, so the first Release run with `bump: minor` produces `0.1.0`. Add to the app `AGENTS.md`: every user-visible change adds a line under `## [Unreleased]`.
+4. Signing: ad hoc only (D14). Part 8b writes the README "First open on macOS" note; check its wording matches your build in your Handoff block. The note: right click, Open, or `xattr -dr com.apple.quarantine <app>`. Leave a commented `notarize` step with the secrets it would need (`APPLE_ID`, team id, app password, Developer ID certificate) for later.
+5. `CHANGELOG.md` in Keep a Changelog style with `## [Unreleased]` and `### Features` / `### Fixes` lists describing what parts 1 to 7 built; version `0.0.0` in `Cargo.toml` (change only the `version` line; parts 3 and 4 edit the dependency lines), so the first Release run with `bump: minor` produces `0.1.0`. Add to the app `AGENTS.md`: every user-visible change adds a line under `## [Unreleased]`.
 6. Validate the workflow YAML locally (`ruby -ryaml -e 'YAML.load_file(ARGV[0])'` or `python3 -c 'import yaml'` if available; otherwise state it was not validated). If `actionlint` is installed, run it; do not install it unasked.
-7. Write a "Releasing" section in the app `README.md`: add lines under `## [Unreleased]` in `CHANGELOG.md` as you work, then open Actions, run the Release workflow and pick `patch`, `minor` or `major`; the workflow does the rest. The GitHub repo already exists (D22).
+7. Do not edit `README.md` (part 8b owns it while you run; D27). Put the "Releasing" text for the README in your Handoff block instead, ready to paste: add lines under `## [Unreleased]` in `CHANGELOG.md` as you work, then open Actions, run the Release workflow and pick `patch`, `minor` or `major`; the workflow does the rest. Part 9 copies it into the README.
 
 ## Done when
 
 - `ci.yml` and `release.yml` exist, parse as YAML, and only the macOS jobs are active.
 - The changelog script prints the Unreleased section and its check passes in CI on the pushed branch.
-- The README "Releasing" section lists the user's publish steps in order.
+- Your Handoff block has the README "Releasing" text, and `README.md` is untouched on your branch.
 - Nothing was pushed and no release was created.
 
 ## Review before ending
