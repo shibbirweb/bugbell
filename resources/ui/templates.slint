@@ -17,13 +17,20 @@ component TemplateRowView inherits Rectangle {
     in property <bool> is-selected;
     callback clicked();
     height: 34px;
-    border-radius: Theme.radius-s;
-    background: root.is-selected ? Palette.accent-background.transparentize(0.75) : touch.has-hover ? Theme.hover-background : transparent;
     accessible-role: list-item;
     accessible-label: root.template.name;
     accessible-item-selected: root.is-selected;
     accessible-action-default => {
         root.clicked();
+    }
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width - 14px;
+        height: parent.height;
+        border-radius: Theme.radius-s;
+        background: root.is-selected ? Palette.accent-background.transparentize(0.75) : touch.has-hover ? Theme.hover-background : transparent;
     }
 
     touch := TouchArea {
@@ -34,7 +41,7 @@ component TemplateRowView inherits Rectangle {
 
     HorizontalLayout {
         padding-left: 10px;
-        padding-right: 10px;
+        padding-right: 24px;
         spacing: Theme.space-s;
         Text {
             text: root.template.name;

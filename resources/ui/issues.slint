@@ -14,13 +14,20 @@ component IssueRowView inherits Rectangle {
     in property <bool> is-selected;
     in property <bool> shows-status;
     callback clicked();
-    border-radius: Theme.radius-s;
-    background: root.is-selected ? Palette.accent-background.transparentize(0.75) : touch.has-hover ? Theme.hover-background : transparent;
     accessible-role: list-item;
     accessible-label: root.issue.short-id + " " + root.issue.title;
     accessible-item-selected: root.is-selected;
     accessible-action-default => {
         root.clicked();
+    }
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width - 14px;
+        height: parent.height;
+        border-radius: Theme.radius-s;
+        background: root.is-selected ? Palette.accent-background.transparentize(0.75) : touch.has-hover ? Theme.hover-background : transparent;
     }
 
     touch := TouchArea {
@@ -31,7 +38,7 @@ component IssueRowView inherits Rectangle {
 
     VerticalLayout {
         padding-left: 10px;
-        padding-right: 10px;
+        padding-right: 24px;
         padding-top: 8px;
         padding-bottom: 8px;
         spacing: 3px;
@@ -423,7 +430,7 @@ export component IssueWindow inherits Window {
                     }
                 }
 
-                StatusLine {
+                if root.status-text != "": StatusLine {
                     text: root.status-text;
                     tone: root.status-tone;
                 }
