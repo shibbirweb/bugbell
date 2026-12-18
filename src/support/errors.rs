@@ -13,6 +13,13 @@ pub enum AppError {
     RepoFolderMissing { repo_path: PathBuf },
     NoTerminal,
     LaunchFailed { program: String, message: String },
+    MissingOrgSlug,
+    SentryTokenRejected,
+    SentryMissingScope,
+    SentryOrgNotFound { org_slug: String },
+    SentryStatus { status: u16 },
+    SentryNetwork { message: String },
+    SentryResponse { message: String },
 }
 
 impl AppError {
@@ -41,6 +48,28 @@ impl fmt::Display for AppError {
             }
             AppError::NoTerminal => write!(formatter, "no supported terminal found on PATH"),
             AppError::LaunchFailed { program, message } => write!(formatter, "cannot start {program}: {message}"),
+            AppError::MissingOrgSlug => write!(formatter, "set the Sentry organization slug in Settings"),
+            AppError::SentryTokenRejected => {
+                write!(
+                    formatter,
+                    "Sentry rejected the token (HTTP 401): check that it is valid and not expired"
+                )
+            }
+            AppError::SentryMissingScope => write!(
+                formatter,
+                "the Sentry token has no access (HTTP 403): it needs the event:read scope in this organization"
+            ),
+            AppError::SentryOrgNotFound { org_slug } => write!(
+                formatter,
+                "Sentry organization \"{org_slug}\" was not found (HTTP 404): check the org slug and the Sentry URL"
+            ),
+            AppError::SentryStatus { status } => {
+                write!(formatter, "Sentry answered with HTTP {status}, try again later")
+            }
+            AppError::SentryNetwork { message } => write!(formatter, "cannot reach Sentry: {message}"),
+            AppError::SentryResponse { message } => {
+                write!(formatter, "Sentry sent a response Bugbell cannot read: {message}")
+            }
         }
     }
 }
