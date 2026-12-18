@@ -6,6 +6,8 @@
 
 <p align="center">Rings when a Sentry issue lands on you, then hands it to Claude Code.</p>
 
+<p align="center"><a href="https://shibbirweb.github.io/bugbell/">Website (coming soon)</a></p>
+
 <p align="center">
   <img src="resources/readme/menu-bar.svg" width="360" alt="The Bugbell icon with a count of 2 in a light and a dark menu bar">
 </p>
@@ -27,10 +29,10 @@ bar. A screenshot of the windows comes with the first release.
 ## How it works
 
 <p align="center">
-  <a href="https://shibbirweb.github.io/bugbell/"><img src="resources/readme/architecture.svg" alt="Bugbell's poller fetches issues from Sentry, saves them, rings the menu bar; you pick an action and Bugbell opens Claude Code in your repo. A Claude session can also ask Bugbell through its MCP server."></a>
+  <a href="https://shibbirweb.github.io/bugbell/diagram/"><img src="resources/readme/architecture.svg" alt="Bugbell's poller fetches issues from Sentry, saves them, rings the menu bar; you pick an action and Bugbell opens Claude Code in your repo. A Claude session can also ask Bugbell through its MCP server."></a>
 </p>
 
-<p align="center"><a href="https://shibbirweb.github.io/bugbell/">Open the interactive diagram</a> and click a case
+<p align="center"><a href="https://shibbirweb.github.io/bugbell/diagram/">Open the interactive diagram</a> and click a case
 to play it step by step.</p>
 
 1. Every few minutes Bugbell asks Sentry for the unresolved issues assigned to you.
