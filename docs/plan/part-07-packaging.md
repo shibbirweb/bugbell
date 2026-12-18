@@ -14,6 +14,7 @@ A double-clickable macOS app with no Dock icon, start at login, and measured siz
 
 - Notification behavior from an unbundled binary: `facts.md` (part 1).
 - Unverified: that `auto-launch` 0.6.1 on macOS can register an app bundle path as a login item without extra permissions; check in step 4.
+- No local Rust builds (D33, D35): run `scripts/bundle-macos.sh` in the CI `build` job after the release build, upload the zipped `Bugbell.app` as an artifact, and download it with `gh run download` into `/tmp/bugbell-part-7` for every check here. Where a step says `cargo build --release` or `open dist/Bugbell.app`, use the CI build and the downloaded app. Wait for CI on `main` to be green before starting.
 
 ## Steps
 
