@@ -1,0 +1,202 @@
+use std::fs;
+use std::path::PathBuf;
+
+use app::config::paths::AppPaths;
+use app::config::settings::{ProjectMapping, Settings, format_project_mappings, parse_project_mappings};
+use app::support::errors::AppError;
+use app::testing::TempDir;
+
+fn mapping(sentry_project: &str, repo_path: &str) -> ProjectMapping {
+    ProjectMapping {
+        sentry_project: sentry_project.to_string(),
+        repo_path: PathBuf::from(repo_path),
+    }
+}
+
+fn mapping_error_line(mapping_text: &str) -> usize {
+    match parse_project_mappings(mapping_text) {
+        Err(AppError::InvalidMapping { line_number, .. }) => line_number,
+        other => panic!("expected a mapping error, got {other:?}"),
+    }
+}
+
+#[test]
+fn default_settings_match_the_documented_values() {
+    let settings = Settings::default();
+
+    assert_eq!(settings.sentry_base_url, "https://sentry.io");
+    assert_eq!(settings.org_slug, "");
+    assert_eq!(settings.poll_minutes, 5);
+    assert_eq!(settings.snooze_minutes, 30);
+    assert_eq!(settings.claude_command, "claude");
+    assert!(!settings.start_at_login);
+    assert!(settings.projects.is_empty());
+}
+
+#[test]
+fn settings_round_trip_through_the_settings_file() {
+    let config_dir = TempDir::new("settings-round-trip");
+    let settings = Settings {
+        org_slug: "acme".to_string(),
+        poll_minutes: 10,
+        projects: vec![mapping("web-backend", "/path/to/repo")],
+        ..Settings::default()
+    };
+
+    settings.save(config_dir.path()).unwrap();
+    let loaded = Settings::load(config_dir.path()).unwrap();
+
+    assert_eq!(loaded, settings);
+}
+
+#[test]
+fn settings_file_uses_the_documented_format() {
+    let config_dir = TempDir::new("settings-format");
+    let settings = Settings {
+        projects: vec![mapping("web-backend", "/path/to/repo")],
+        ..Settings::default()
+    };
+
+    settings.save(config_dir.path()).unwrap();
+    let saved: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(config_dir.path().join("settings.json")).unwrap()).unwrap();
+
+    assert_eq!(
+        saved,
+        serde_json::json!({
+            "sentry_base_url": "https://sentry.io",
+            "org_slug": "",
+            "poll_minutes": 5,
+            "snooze_minutes": 30,
+            "claude_command": "claude",
+            "start_at_login": false,
+            "projects": [
+                { "sentry_project": "web-backend", "repo_path": "/path/to/repo" },
+            ],
+        })
+    );
+}
+
+#[test]
+fn missing_settings_file_gives_the_defaults() {
+    let config_dir = TempDir::new("settings-missing");
+
+    let loaded = Settings::load(config_dir.path()).unwrap();
+
+    assert_eq!(loaded, Settings::default());
+}
+
+#[test]
+fn settings_file_with_missing_keys_fills_in_the_defaults() {
+    let config_dir = TempDir::new("settings-partial");
+    fs::write(config_dir.path().join("settings.json"), r#"{"org_slug": "acme"}"#).unwrap();
+
+    let loaded = Settings::load(config_dir.path()).unwrap();
+
+    assert_eq!(
+        loaded,
+        Settings {
+            org_slug: "acme".to_string(),
+            ..Settings::default()
+        }
+    );
+}
+
+#[test]
+fn corrupt_settings_file_is_an_error_and_is_left_untouched() {
+    let config_dir = TempDir::new("settings-corrupt");
+    let settings_path = config_dir.path().join("settings.json");
+    fs::write(&settings_path, "poll_minutes = 5").unwrap();
+
+    let result = Settings::load(config_dir.path());
+
+    assert!(matches!(result, Err(AppError::CorruptFile { .. })));
+    assert_eq!(fs::read_to_string(&settings_path).unwrap(), "poll_minutes = 5");
+}
+
+#[test]
+fn mapping_text_parses_and_skips_blank_lines_and_comments() {
+    let mapping_text = "# Sentry project = repo folder\n\nweb-backend = /path/to/repo\n  web-frontend=/path/to/ui  \n";
+
+    let mappings = parse_project_mappings(mapping_text).unwrap();
+
+    assert_eq!(
+        mappings,
+        vec![
+            mapping("web-backend", "/path/to/repo"),
+            mapping("web-frontend", "/path/to/ui"),
+        ]
+    );
+}
+
+#[test]
+fn empty_mapping_text_gives_no_mappings() {
+    assert_eq!(parse_project_mappings("").unwrap(), Vec::new());
+}
+
+#[test]
+fn mapping_line_without_equals_names_its_line() {
+    assert_eq!(
+        mapping_error_line("web-backend = /path/to/repo\n\nweb-frontend /path/to/ui"),
+        3
+    );
+}
+
+#[test]
+fn mapping_line_without_project_names_its_line() {
+    assert_eq!(mapping_error_line("# comment\n = /path/to/repo"), 2);
+}
+
+#[test]
+fn mapping_line_without_path_names_its_line() {
+    assert_eq!(mapping_error_line("web-backend ="), 1);
+}
+
+#[test]
+fn project_mapped_twice_names_the_second_line() {
+    let mapping_text = "web-backend = /path/to/repo\nweb-backend = /path/to/other";
+
+    let result = parse_project_mappings(mapping_text);
+
+    assert_eq!(
+        result,
+        Err(AppError::InvalidMapping {
+            line_number: 2,
+            message: "project web-backend is already mapped on line 1".to_string(),
+        })
+    );
+}
+
+#[test]
+fn formatted_mappings_parse_back_to_the_same_list() {
+    let mappings = vec![
+        mapping("web-backend", "/path/to/repo"),
+        mapping("web-frontend", "/path/with spaces/ui"),
+    ];
+
+    let mapping_text = format_project_mappings(&mappings);
+
+    assert_eq!(
+        mapping_text,
+        "web-backend = /path/to/repo\nweb-frontend = /path/with spaces/ui"
+    );
+    assert_eq!(parse_project_mappings(&mapping_text).unwrap(), mappings);
+}
+
+#[test]
+fn app_folders_resolve_with_the_bundle_identifier() {
+    let app_paths = AppPaths::resolve().unwrap();
+
+    assert!(app_paths.config_dir.is_absolute());
+    assert!(app_paths.data_dir.is_absolute());
+    assert_eq!(app_paths.prompts_dir(), app_paths.data_dir.join("prompts"));
+    if cfg!(target_os = "macos") {
+        let expected_suffix = PathBuf::from("Library/Application Support/io.github.shibbirweb.bugbell");
+        assert!(
+            app_paths.config_dir.ends_with(&expected_suffix),
+            "{:?}",
+            app_paths.config_dir
+        );
+        assert_eq!(app_paths.data_dir, app_paths.config_dir);
+    }
+}

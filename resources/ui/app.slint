@@ -1,0 +1,23 @@
+// Throwaway spike window for part 1. Part 5 replaces it with SettingsWindow and IssueWindow.
+import { Button, VerticalBox } from "std-widgets.slint";
+
+export component SpikeWindow inherits Window {
+    title: "Bugbell spike";
+    width: 320px;
+    height: 140px;
+
+    callback close-clicked();
+
+    VerticalBox {
+        Text {
+            text: "Bugbell spike window. Close hides it; the app keeps running.";
+            wrap: word-wrap;
+        }
+        Button {
+            text: "Close";
+            clicked => {
+                root.close-clicked();
+            }
+        }
+    }
+}

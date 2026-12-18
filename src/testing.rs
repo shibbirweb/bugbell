@@ -1,0 +1,137 @@
+//! Shared test setup and fakes. Only tests use this module.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use crate::config::settings::Settings;
+use crate::models::issue::{Issue, IssueRecord, IssueStatus};
+use crate::services::keychain::SecretStore;
+use crate::services::notifier::Notifier;
+use crate::services::sentry::IssueSource;
+use crate::services::terminal::Launcher;
+use crate::support::errors::AppError;
+
+/// A fresh folder under the system temp folder, removed when dropped.
+pub struct TempDir {
+    path: PathBuf,
+}
+
+impl TempDir {
+    pub fn new(label: &str) -> TempDir {
+        static NEXT_FOLDER_NUMBER: AtomicUsize = AtomicUsize::new(0);
+        let folder_number = NEXT_FOLDER_NUMBER.fetch_add(1, Ordering::SeqCst);
+        let path = std::env::temp_dir().join(format!("bugbell-test-{label}-{}-{folder_number}", std::process::id()));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).expect("create temp folder");
+        TempDir { path }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+pub fn sample_issue(issue_id: &str) -> Issue {
+    Issue {
+        id: issue_id.to_string(),
+        short_id: format!("WEB-{issue_id}"),
+        title: format!("TypeError: example {issue_id}"),
+        culprit: Some("app/handlers/example".to_string()),
+        project: "web-backend".to_string(),
+        permalink: format!("https://acme.sentry.example/issues/{issue_id}/"),
+        level: Some("error".to_string()),
+        count: Some(3),
+        user_count: Some(1),
+        first_seen: Some("2026-01-01T00:00:00Z".to_string()),
+        last_seen: Some("2026-01-02T00:00:00Z".to_string()),
+    }
+}
+
+pub fn sample_record(issue_id: &str, status: IssueStatus, first_seen_by_app: i64) -> IssueRecord {
+    let issue = sample_issue(issue_id);
+    IssueRecord {
+        short_id: issue.short_id,
+        title: issue.title,
+        project: issue.project,
+        permalink: issue.permalink,
+        status,
+        snooze_until: None,
+        first_seen_by_app,
+    }
+}
+
+/// Returns the issues it was given, or an error when `fail_with` is set.
+#[derive(Default)]
+pub struct FakeIssueSource {
+    pub issues: Vec<Issue>,
+    pub fail_with: Option<AppError>,
+}
+
+impl IssueSource for FakeIssueSource {
+    fn fetch_assigned(&self, _settings: &Settings, _token: &str) -> Result<Vec<Issue>, AppError> {
+        match &self.fail_with {
+            Some(error) => Err(error.clone()),
+            None => Ok(self.issues.clone()),
+        }
+    }
+}
+
+/// Keeps the token in memory.
+#[derive(Default)]
+pub struct FakeSecretStore {
+    pub token: Mutex<Option<String>>,
+}
+
+impl SecretStore for FakeSecretStore {
+    fn get_token(&self) -> Result<Option<String>, AppError> {
+        Ok(self.token.lock().expect("token lock").clone())
+    }
+
+    fn set_token(&self, token: &str) -> Result<(), AppError> {
+        *self.token.lock().expect("token lock") = Some(token.to_string());
+        Ok(())
+    }
+
+    fn delete_token(&self) -> Result<(), AppError> {
+        *self.token.lock().expect("token lock") = None;
+        Ok(())
+    }
+}
+
+/// Records every batch of issues it was asked to notify.
+#[derive(Default)]
+pub struct FakeNotifier {
+    pub notified: Mutex<Vec<Vec<Issue>>>,
+}
+
+impl Notifier for FakeNotifier {
+    fn notify_new(&self, issues: &[Issue]) -> Result<(), AppError> {
+        self.notified.lock().expect("notified lock").push(issues.to_vec());
+        Ok(())
+    }
+}
+
+/// Records every launch as (repo path, prompt file, claude command).
+#[derive(Default)]
+pub struct FakeLauncher {
+    pub launches: Mutex<Vec<(PathBuf, PathBuf, String)>>,
+}
+
+impl Launcher for FakeLauncher {
+    fn open(&self, repo_path: &Path, prompt_file: &Path, claude_command: &str) -> Result<(), AppError> {
+        self.launches.lock().expect("launches lock").push((
+            repo_path.to_path_buf(),
+            prompt_file.to_path_buf(),
+            claude_command.to_string(),
+        ));
+        Ok(())
+    }
+}

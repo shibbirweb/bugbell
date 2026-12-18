@@ -1,0 +1,101 @@
+# AGENTS.md
+
+Guidance for coding agents (and people) working in this repository. `CLAUDE.md` imports this file, so Claude Code
+and other agents read the same rules.
+
+Bugbell is a cross-platform menu bar (tray) app in Rust with a native Slint UI. It polls Sentry with the user's
+personal read-only token for unresolved issues assigned to them, notifies, lets the user pick an action with an
+editable prompt, and opens Claude Code in a terminal in the mapped local repo. The same binary run as `bugbell mcp`
+is a stdio MCP server over the app's state. Bugbell only reads from Sentry; it never resolves, assigns or edits
+anything there.
+
+## Commands
+
+```bash
+cargo build                                   # debug build
+cargo test                                    # all tests
+cargo test --test reconcile                   # one test file
+cargo fmt --check                             # formatting
+cargo clippy --all-targets -- -D warnings     # lints, must be clean
+cargo clean                                   # run when a build session ends, to save disk space
+```
+
+## Layout
+
+The folders follow the Laravel Rust starter's layout and style (without using the framework).
+
+| Path | What lives there |
+|---|---|
+| `Cargo.toml` | `[lib] name = "app"`, so tests import `app::...` |
+| `build.rs` | `slint-build` compiles `resources/ui/app.slint` |
+| `rustfmt.toml` | `max_width = 120` |
+| `.github/workflows/` | `ci.yml`, `release.yml` |
+| `resources/ui/` | Slint files (`app.slint`, `settings.slint`, `issues.slint`) |
+| `resources/icons/` | tray and app icons |
+| `resources/skill/SKILL.md` | the Claude Code skill shipped to users (uses the MCP tools) |
+| `resources/macos/Info.plist` | bundle template |
+| `scripts/bundle-macos.sh` | builds the macOS `.app` |
+| `src/main.rs` | dispatch only: no argument runs the tray app, `mcp` runs `console/mcp.rs` |
+| `src/app.rs` | `configure()`: builds the services and the Watcher and wires them (composition root) |
+| `src/lib.rs` | declares the modules |
+| `src/config/` | `settings.rs` (Settings, ProjectMapping, load and save, mapping parser), `paths.rs` (app folders) |
+| `src/models/` | `issue.rs`: Issue, IssueStatus, IssueRecord, AppState and the state file load and save |
+| `src/actions/` | domain operations, pure where possible (`reconcile_assignments.rs`, `build_prompt.rs`, ...) |
+| `src/services/` | `sentry.rs`, `keychain.rs`, `notifier.rs`, `terminal.rs` (each with its trait when tests need a fake), `watcher.rs` |
+| `src/jobs/` | `check_assignments.rs`: the poll thread |
+| `src/console/` | `mcp.rs`: the stdio MCP server command |
+| `src/ui/` | Slint glue only: `tray.rs`, `handlers/settings.rs`, `handlers/issues.rs` |
+| `src/support/` | `action.rs` (Action enum), `errors.rs` (AppError), `json_file.rs` (JSON file read and atomic write) |
+| `src/testing.rs` | shared test setup and fakes |
+| `tests/` | one file per feature (`reconcile.rs`, `issue_state.rs`, `settings.rs`, ...) |
+| `dist/` | kept build outputs (git-ignored) |
+
+There is no web server or database. Runtime files (`settings.json`, `state.json`, prompt files) live in the system
+app data folder from `directories::ProjectDirs::from("io.github", "shibbirweb", "bugbell")`. The Sentry token lives
+only in the system keychain (service `bugbell`, account `sentry-token`).
+
+## Style
+
+- Domain nouns for types, verbs for functions; `is_` and `has_` for predicates.
+- High-level functions first, private helpers below them.
+- No catch-all `helpers`, `common` or `utils` modules.
+- Concrete types and visible control flow. A trait only where a test needs a fake.
+- A model's enums live in the model's file.
+- Split a module by responsibility, not by line count.
+- Comments almost never, only for a non-obvious why.
+- No documentation files beyond README, CHANGELOG, AGENTS and CLAUDE.
+- `cargo fmt` clean and `cargo clippy --all-targets -- -D warnings` clean.
+- Functions that need the time take `now: i64` (unix seconds) instead of reading the clock.
+
+## Rules
+
+Git and pull requests
+- Commit messages: `feat: <summary>` for features, `fix: <summary>` for fixes, one line. With a GitHub issue:
+  `feat:[#12] <summary>` (no space before the bracket).
+- No Co-Authored-By lines and no AI or tool credit in commits, pull requests, docs or code.
+- Agents never stage, commit, push, tag or publish a release without the maintainer's go-ahead in chat. The
+  maintainer pushes.
+- Pull request test plans are plain bullet points, no checkboxes.
+- Never the em-dash character anywhere (code, commits, PR text, docs). Use a comma, colon or period.
+
+Working
+- Plan first, check the plan, then change code. When something is ambiguous, ask before choosing; never implement a
+  guess and mention it afterwards.
+- Minimal, targeted changes: fix only what the root cause needs.
+- Do numbered steps in order.
+- Read the files next to a change before editing and follow their pattern.
+- Search and read directly; no subagents.
+- Fix dependency advisories by updating packages, never by removing them.
+- Run long commands (builds, full test runs) where the maintainer can watch them, and run `cargo clean` when a build
+  session ends to save disk space.
+- Never print, log or commit a secret (tokens, keys). Tests use fake values.
+
+Code
+- `if` always with a full block, never a one-line form.
+- Multi-line lists, struct literals and match arms: one item per line with a trailing comma (rustfmt does this).
+- Name parameters and variables after the domain thing they hold (`issue_id`, not `id`).
+- Default every value read from an external API so a missing key never errors (`#[serde(default)]`, `Option`,
+  `unwrap_or_default`).
+- A value used in one function stays a local variable, not a module constant.
+- Logic lives in `actions/` and `services/`; UI handlers stay thin.
+- Real tests for every action and service, in `tests/<feature>.rs`.

@@ -1,0 +1,39 @@
+[package]
+name = "bugbell"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Menu bar app that watches Sentry issues assigned to you and opens Claude Code in the right repo"
+
+[lib]
+name = "app"
+path = "src/lib.rs"
+
+[dependencies]
+# Winit backend with the software renderer only: no Qt, no OpenGL (femtovg), no accessibility.
+# `compat-1-2` is required by the crate (it fails to compile without a compat feature).
+# Slint's own `system-tray` feature is Linux-only (ksni), so the tray comes from `tray-icon`.
+slint = { version = "1.19.1", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "backend-winit",
+    "renderer-software",
+    "software-renderer-systemfonts",
+] }
+tray-icon = { version = "0.28.0", default-features = false }
+notify-rust = "4.19.0"
+# Default feature `v1` selects the macOS keychain, the Windows credential store and the
+# Linux secret service.
+keyring = "4.2.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+directories = "6.0.0"
+
+[build-dependencies]
+slint-build = "1.19.1"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
