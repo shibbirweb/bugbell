@@ -23,7 +23,7 @@ export const viewport: Viewport = {
 
 const wordmarkFont = Geist({
   subsets: ["latin"],
-  weight: "800",
+  weight: "900",
   variable: "--font-wordmark",
 });
 
