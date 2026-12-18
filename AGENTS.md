@@ -77,6 +77,8 @@ Git and pull requests
   maintainer pushes.
 - Pull request test plans are plain bullet points, no checkboxes.
 - Never the em-dash character anywhere (code, commits, PR text, docs). Use a comma, colon or period.
+- Every user-visible change adds a line under `## [Unreleased]` in `CHANGELOG.md` (`### Features` or `### Fixes`);
+  releases come only from the Release workflow in GitHub Actions, never by hand.
 
 Working
 - Plan first, check the plan, then change code. When something is ambiguous, ask before choosing; never implement a
