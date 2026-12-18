@@ -8,6 +8,11 @@ pub enum AppError {
     UnknownIssue { issue_id: String },
     InvalidMapping { line_number: usize, message: String },
     NoHomeDir,
+    NotSetUp,
+    UnmappedProject { project: String },
+    RepoFolderMissing { repo_path: PathBuf },
+    NoTerminal,
+    LaunchFailed { program: String, message: String },
 }
 
 impl AppError {
@@ -29,6 +34,13 @@ impl fmt::Display for AppError {
             AppError::UnknownIssue { issue_id } => write!(formatter, "issue {issue_id} is not tracked"),
             AppError::InvalidMapping { line_number, message } => write!(formatter, "line {line_number}: {message}"),
             AppError::NoHomeDir => write!(formatter, "cannot find the home folder for the app data"),
+            AppError::NotSetUp => write!(formatter, "Set up in Settings: add the Sentry token and org slug"),
+            AppError::UnmappedProject { project } => write!(formatter, "No repo folder mapped for project {project}"),
+            AppError::RepoFolderMissing { repo_path } => {
+                write!(formatter, "repo folder {} does not exist", repo_path.display())
+            }
+            AppError::NoTerminal => write!(formatter, "no supported terminal found on PATH"),
+            AppError::LaunchFailed { program, message } => write!(formatter, "cannot start {program}: {message}"),
         }
     }
 }

@@ -1,0 +1,98 @@
+use std::path::{Path, PathBuf};
+
+use crate::actions::build_prompt::{append_note, build_prompt};
+use crate::config::settings::Settings;
+use crate::models::issue::{AppState, Issue, IssueRecord};
+use crate::support::action::Action;
+use crate::support::errors::AppError;
+
+/// What the Watcher must do for the action the user chose on an issue.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum IssueActionPlan {
+    /// Later or Ignore: only the issue's status changes.
+    UpdateStatus,
+    /// Open Claude Code in `repo_path` with `prompt`, then mark the issue handled.
+    Launch { repo_path: PathBuf, prompt: String },
+}
+
+/// Decides what an action does without touching files or processes. A launch action needs the issue's project to be
+/// mapped to a repo folder; an edited prompt replaces the built one, and the note is added to either.
+pub fn plan_issue_action(
+    state: &AppState,
+    settings: &Settings,
+    issue_id: &str,
+    latest_issue: Option<&Issue>,
+    action: Action,
+    edited_prompt: Option<&str>,
+    note: Option<&str>,
+) -> Result<IssueActionPlan, AppError> {
+    let record = find_record(state, issue_id)?;
+    if !action.is_launch() {
+        return Ok(IssueActionPlan::UpdateStatus);
+    }
+    let Some(repo_path) = find_repo_path(settings, &record.project) else {
+        return Err(AppError::UnmappedProject {
+            project: record.project.clone(),
+        });
+    };
+    let prompt = match edited_prompt.filter(|prompt_text| !prompt_text.trim().is_empty()) {
+        Some(prompt_text) => append_note(prompt_text, note),
+        None => {
+            let issue = issue_for_prompt(issue_id, record, latest_issue);
+            build_prompt(action, &issue, Some(repo_path), note).unwrap_or_default()
+        }
+    };
+    Ok(IssueActionPlan::Launch {
+        repo_path: repo_path.to_path_buf(),
+        prompt,
+    })
+}
+
+/// The prompt the Issue window shows for an action before the user edits it; `None` for Later and Ignore. An
+/// unmapped project still gets a preview, without the repository line.
+pub fn preview_prompt(
+    state: &AppState,
+    settings: &Settings,
+    issue_id: &str,
+    latest_issue: Option<&Issue>,
+    action: Action,
+) -> Result<Option<String>, AppError> {
+    let record = find_record(state, issue_id)?;
+    let issue = issue_for_prompt(issue_id, record, latest_issue);
+    Ok(build_prompt(
+        action,
+        &issue,
+        find_repo_path(settings, &record.project),
+        None,
+    ))
+}
+
+/// The repo folder mapped to a Sentry project in Settings.
+pub fn find_repo_path<'settings>(settings: &'settings Settings, project: &str) -> Option<&'settings Path> {
+    settings
+        .projects
+        .iter()
+        .find(|mapping| mapping.sentry_project == project)
+        .map(|mapping| mapping.repo_path.as_path())
+}
+
+fn find_record<'state>(state: &'state AppState, issue_id: &str) -> Result<&'state IssueRecord, AppError> {
+    state.issues.get(issue_id).ok_or_else(|| AppError::UnknownIssue {
+        issue_id: issue_id.to_string(),
+    })
+}
+
+/// The issue as last fetched, or, before the first fetch of this run, what the state file remembers.
+fn issue_for_prompt(issue_id: &str, record: &IssueRecord, latest_issue: Option<&Issue>) -> Issue {
+    if let Some(issue) = latest_issue {
+        return issue.clone();
+    }
+    Issue {
+        id: issue_id.to_string(),
+        short_id: record.short_id.clone(),
+        title: record.title.clone(),
+        project: record.project.clone(),
+        permalink: record.permalink.clone(),
+        ..Issue::default()
+    }
+}

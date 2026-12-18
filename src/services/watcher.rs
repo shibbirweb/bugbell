@@ -1,0 +1,170 @@
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use crate::actions::reconcile_assignments::reconcile;
+use crate::actions::take_issue_action::{IssueActionPlan, plan_issue_action, preview_prompt};
+use crate::config::settings::Settings;
+use crate::models::issue::{AppState, Issue};
+use crate::services::keychain::SecretStore;
+use crate::services::notifier::Notifier;
+use crate::services::sentry::IssueSource;
+use crate::services::terminal::{Launcher, write_prompt_file};
+use crate::support::action::Action;
+use crate::support::errors::AppError;
+
+/// The services the Watcher works through: real ones in the app, fakes in tests.
+#[derive(Clone)]
+pub struct WatcherServices {
+    pub issue_source: Arc<dyn IssueSource + Send + Sync>,
+    pub secret_store: Arc<dyn SecretStore + Send + Sync>,
+    pub notifier: Arc<dyn Notifier + Send + Sync>,
+    pub launcher: Arc<dyn Launcher + Send + Sync>,
+}
+
+/// What one poll left behind, for the tray: how many issues wait for the user and the error, if the poll failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PollOutcome {
+    pub pending_count: usize,
+    pub last_error: Option<String>,
+}
+
+/// Ties the services together for one poll and one user action. The state file is read before and written after
+/// every change, so another process (the MCP mode) never has its changes overwritten by a stale copy.
+pub struct Watcher {
+    data_dir: PathBuf,
+    settings: Settings,
+    services: WatcherServices,
+    latest_issues: HashMap<String, Issue>,
+}
+
+impl Watcher {
+    pub fn new(data_dir: PathBuf, settings: Settings, services: WatcherServices) -> Watcher {
+        Watcher {
+            data_dir,
+            settings,
+            services,
+            latest_issues: HashMap::new(),
+        }
+    }
+
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    pub fn update_settings(&mut self, settings: Settings) {
+        self.settings = settings;
+    }
+
+    /// One fetch with the current settings and the saved token.
+    pub fn fetch_now(&self) -> Result<Vec<Issue>, AppError> {
+        fetch_assignments(
+            self.services.issue_source.as_ref(),
+            self.services.secret_store.as_ref(),
+            &self.settings,
+        )
+    }
+
+    /// Merges a poll result into the state, saves it and notifies the new issues. A failed fetch changes nothing
+    /// and notifies nothing; it only comes back as `last_error`.
+    pub fn apply_poll(&mut self, fetch_result: Result<Vec<Issue>, AppError>, now: i64) -> PollOutcome {
+        let state = match AppState::load(&self.data_dir) {
+            Ok(state) => state,
+            Err(error) => {
+                return PollOutcome {
+                    pending_count: 0,
+                    last_error: Some(error.to_string()),
+                };
+            }
+        };
+        let fetched = match fetch_result {
+            Ok(fetched) => fetched,
+            Err(error) => {
+                return PollOutcome {
+                    pending_count: state.pending_issues().len(),
+                    last_error: Some(error.to_string()),
+                };
+            }
+        };
+
+        let outcome = reconcile(state, &fetched, now);
+        let pending_count = outcome.state.pending_issues().len();
+        if let Err(error) = outcome.state.save(&self.data_dir) {
+            return PollOutcome {
+                pending_count,
+                last_error: Some(error.to_string()),
+            };
+        }
+        self.latest_issues = fetched.into_iter().map(|issue| (issue.id.clone(), issue)).collect();
+
+        let mut last_error = None;
+        if !outcome.to_notify.is_empty()
+            && let Err(error) = self.services.notifier.notify_new(&outcome.to_notify)
+        {
+            last_error = Some(error.to_string());
+        }
+        PollOutcome {
+            pending_count,
+            last_error,
+        }
+    }
+
+    /// Later and Ignore only update the issue's status. A launch action writes the prompt file, opens Claude Code in
+    /// the mapped repo and marks the issue handled; if any step fails the state is left as it was.
+    pub fn apply_action(
+        &mut self,
+        issue_id: &str,
+        action: Action,
+        edited_prompt: Option<&str>,
+        note: Option<&str>,
+        now: i64,
+    ) -> Result<(), AppError> {
+        let mut state = AppState::load(&self.data_dir)?;
+        let plan = plan_issue_action(
+            &state,
+            &self.settings,
+            issue_id,
+            self.latest_issues.get(issue_id),
+            action,
+            edited_prompt,
+            note,
+        )?;
+        if let IssueActionPlan::Launch { repo_path, prompt } = plan {
+            let short_id = state.issues[issue_id].short_id.clone();
+            let prompt_file = write_prompt_file(&self.data_dir.join("prompts"), &short_id, &prompt, now)?;
+            self.services
+                .launcher
+                .open(&repo_path, &prompt_file, &self.settings.claude_command)?;
+        }
+        state.mark(issue_id, action, now, self.settings.snooze_minutes)?;
+        state.save(&self.data_dir)
+    }
+
+    /// The prompt for an action as the Issue window shows it before editing; `None` for Later and Ignore.
+    pub fn prompt_preview(&self, issue_id: &str, action: Action) -> Result<Option<String>, AppError> {
+        let state = AppState::load(&self.data_dir)?;
+        preview_prompt(
+            &state,
+            &self.settings,
+            issue_id,
+            self.latest_issues.get(issue_id),
+            action,
+        )
+    }
+}
+
+/// Reads the token and fetches the assigned issues. With no org slug or no saved token there is nothing to ask
+/// Sentry, so it returns `AppError::NotSetUp` without a request.
+pub fn fetch_assignments(
+    issue_source: &dyn IssueSource,
+    secret_store: &dyn SecretStore,
+    settings: &Settings,
+) -> Result<Vec<Issue>, AppError> {
+    if settings.org_slug.trim().is_empty() {
+        return Err(AppError::NotSetUp);
+    }
+    let Some(token) = secret_store.get_token()?.filter(|token| !token.is_empty()) else {
+        return Err(AppError::NotSetUp);
+    };
+    issue_source.fetch_assigned(settings, &token)
+}

@@ -106,27 +106,35 @@ impl SecretStore for FakeSecretStore {
     }
 }
 
-/// Records every batch of issues it was asked to notify.
+/// Records every batch of issues it was asked to notify, or fails when `fail_with` is set.
 #[derive(Default)]
 pub struct FakeNotifier {
     pub notified: Mutex<Vec<Vec<Issue>>>,
+    pub fail_with: Option<AppError>,
 }
 
 impl Notifier for FakeNotifier {
     fn notify_new(&self, issues: &[Issue]) -> Result<(), AppError> {
+        if let Some(error) = &self.fail_with {
+            return Err(error.clone());
+        }
         self.notified.lock().expect("notified lock").push(issues.to_vec());
         Ok(())
     }
 }
 
-/// Records every launch as (repo path, prompt file, claude command).
+/// Records every launch as (repo path, prompt file, claude command), or fails when `fail_with` is set.
 #[derive(Default)]
 pub struct FakeLauncher {
     pub launches: Mutex<Vec<(PathBuf, PathBuf, String)>>,
+    pub fail_with: Option<AppError>,
 }
 
 impl Launcher for FakeLauncher {
     fn open(&self, repo_path: &Path, prompt_file: &Path, claude_command: &str) -> Result<(), AppError> {
+        if let Some(error) = &self.fail_with {
+            return Err(error.clone());
+        }
         self.launches.lock().expect("launches lock").push((
             repo_path.to_path_buf(),
             prompt_file.to_path_buf(),
