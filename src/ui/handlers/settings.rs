@@ -4,6 +4,7 @@ use crate::actions::check_connection::{check_connection, connection_message};
 use crate::actions::settings_form::{
     SettingsForm, form_from_settings, missing_repo_folders, settings_from_form, token_to_save,
 };
+use crate::actions::sync_login_item::sync_login_item;
 use crate::jobs::check_assignments::PollCommand;
 use crate::ui::{SettingsWindow, UiContext, with_context};
 
@@ -63,7 +64,12 @@ fn save(context: &UiContext) {
     window.set_has_token(context.has_token());
     context.watcher.borrow_mut().update_settings(settings.clone());
     let missing_folders = missing_repo_folders(&settings);
+    let is_start_at_login = settings.start_at_login;
     context.send_poll_command(PollCommand::SettingsChanged(settings));
+    if let Err(error) = sync_login_item(context.login_item.as_ref(), is_start_at_login) {
+        window.set_status_text(format!("Settings saved, but {error}").into());
+        return;
+    }
     if missing_folders.is_empty() {
         let _ = window.hide();
         return;

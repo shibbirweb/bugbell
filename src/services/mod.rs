@@ -1,4 +1,5 @@
 pub mod keychain;
+pub mod login_item;
 pub mod notifier;
 pub mod opener;
 pub mod sentry;
