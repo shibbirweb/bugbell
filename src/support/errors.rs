@@ -8,6 +8,13 @@ pub enum AppError {
     UnknownIssue { issue_id: String },
     InvalidMapping { line_number: usize, message: String },
     NoHomeDir,
+    MissingOrgSlug,
+    SentryTokenRejected,
+    SentryMissingScope,
+    SentryOrgNotFound { org_slug: String },
+    SentryStatus { status: u16 },
+    SentryNetwork { message: String },
+    SentryResponse { message: String },
 }
 
 impl AppError {
@@ -29,6 +36,28 @@ impl fmt::Display for AppError {
             AppError::UnknownIssue { issue_id } => write!(formatter, "issue {issue_id} is not tracked"),
             AppError::InvalidMapping { line_number, message } => write!(formatter, "line {line_number}: {message}"),
             AppError::NoHomeDir => write!(formatter, "cannot find the home folder for the app data"),
+            AppError::MissingOrgSlug => write!(formatter, "set the Sentry organization slug in Settings"),
+            AppError::SentryTokenRejected => {
+                write!(
+                    formatter,
+                    "Sentry rejected the token (HTTP 401): check that it is valid and not expired"
+                )
+            }
+            AppError::SentryMissingScope => write!(
+                formatter,
+                "the Sentry token has no access (HTTP 403): it needs the event:read scope in this organization"
+            ),
+            AppError::SentryOrgNotFound { org_slug } => write!(
+                formatter,
+                "Sentry organization \"{org_slug}\" was not found (HTTP 404): check the org slug and the Sentry URL"
+            ),
+            AppError::SentryStatus { status } => {
+                write!(formatter, "Sentry answered with HTTP {status}, try again later")
+            }
+            AppError::SentryNetwork { message } => write!(formatter, "cannot reach Sentry: {message}"),
+            AppError::SentryResponse { message } => {
+                write!(formatter, "Sentry sent a response Bugbell cannot read: {message}")
+            }
         }
     }
 }
