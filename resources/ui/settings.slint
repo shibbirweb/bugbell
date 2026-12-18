@@ -3,9 +3,9 @@ import { FormRow, SectionBox, StatusLine, StatusTone, Theme } from "theme.slint"
 
 export component SettingsWindow inherits Window {
     title: "Bugbell Settings";
-    preferred-width: 900px;
+    preferred-width: 980px;
     preferred-height: 580px;
-    min-width: 860px;
+    min-width: 940px;
     min-height: 560px;
     default-font-size: Theme.font-body;
     forward-focus: key-scope;
@@ -58,7 +58,7 @@ export component SettingsWindow inherits Window {
                 vertical-stretch: 1;
 
                 VerticalLayout {
-                    width: (root.width - 3 * Theme.space-xl) / 2;
+                    width: (root.width - 3 * Theme.space-xl) * 0.46;
                     spacing: Theme.space-l;
                     alignment: start;
 
@@ -116,6 +116,13 @@ export component SettingsWindow inherits Window {
                                 }
                             }
 
+                            Rectangle {
+                                horizontal-stretch: 1;
+                            }
+                        }
+
+                        if root.connection-text != "": FormRow {
+                            label: "";
                             StatusLine {
                                 horizontal-stretch: 1;
                                 text: root.connection-text;
@@ -188,7 +195,7 @@ export component SettingsWindow inherits Window {
                 }
 
                 VerticalLayout {
-                    width: (root.width - 3 * Theme.space-xl) / 2;
+                    width: (root.width - 3 * Theme.space-xl) * 0.54;
                     spacing: Theme.space-l;
 
                     SectionBox {
