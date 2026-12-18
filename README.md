@@ -1,0 +1,224 @@
+<p align="center">
+  <img src="resources/icons/app-icon.svg" width="128" height="128" alt="Bugbell logo, a ladybug shaped like a bell">
+</p>
+
+<h1 align="center">Bugbell</h1>
+
+<p align="center">Rings when a Sentry issue lands on you, then hands it to Claude Code.</p>
+
+<p align="center"><a href="https://shibbirweb.github.io/bugbell/">Website (coming soon)</a></p>
+
+<p align="center">
+  <img src="resources/readme/menu-bar.svg" width="360" alt="The Bugbell icon with a count of 2 in a light and a dark menu bar">
+</p>
+
+Bugbell is a small menu bar (tray) app for Sentry users who work with [Claude Code](https://claude.com/claude-code).
+It checks Sentry every few minutes for unresolved issues assigned to you. When a new one arrives it raises a
+notification and a count in the menu bar. You pick what Claude should do, edit the prompt if you like, and Bugbell
+opens Claude Code in a terminal in the right local repository. The same app also runs as an MCP server, so you can
+ask Claude "anything new on Sentry for me?" from any session.
+
+Bugbell only reads from Sentry. It never resolves, assigns or edits anything there, and it needs no Sentry
+integration, webhook or admin rights: your own personal token is enough.
+
+## How it looks
+
+The bell sits in the menu bar and shows how many new issues wait for you (above). It follows the light and dark menu
+bar. A screenshot of the windows comes with the first release.
+
+## How it works
+
+<p align="center">
+  <a href="https://shibbirweb.github.io/bugbell/diagram/"><img src="resources/readme/architecture.svg" alt="Bugbell's poller fetches issues from Sentry, saves them, rings the menu bar; you pick an action and Bugbell opens Claude Code in your repo. A Claude session can also ask Bugbell through its MCP server."></a>
+</p>
+
+<p align="center"><a href="https://shibbirweb.github.io/bugbell/diagram/">Open the interactive diagram</a> and click a case
+to play it step by step.</p>
+
+1. Every few minutes Bugbell asks Sentry for the unresolved issues assigned to you.
+2. A new issue is saved locally as pending and announced once: one notification and a count in the menu bar. No window
+   opens by itself, so nothing interrupts your work.
+3. When it suits you, choose **Review issues** from the menu bar, pick an issue and an action.
+4. Bugbell writes the prompt to a file and opens Claude Code in a new terminal window, in the repository folder you
+   mapped to that Sentry project.
+
+On the very first check Bugbell only records the issues already assigned to you, without notifying, so you do not get
+a burst of alerts for old work.
+
+## Actions
+
+| Action | What Claude is asked to do |
+|---|---|
+| Verify it's real | Decide whether it is a real bug, noise, a bot or already fixed. No code changes; ends with a short verdict |
+| Reproduce locally | Find the steps and data that trigger it and reproduce it locally. No fix yet |
+| Investigate and plan | Find the root cause and write a plan with the exact change. No edits |
+| Fix it | Make the smallest fix on a new branch, verify it, and stop before committing |
+| Just open a session | Load the issue, summarize it in a few lines and wait for you |
+| Later | Snooze the issue; it comes back after the snooze time |
+| Ignore | Hide the issue in Bugbell (nothing changes in Sentry) |
+
+You can edit every prompt before it is sent and add a note. **Copy prompt** puts it on the clipboard instead, and
+**Open in Sentry** opens the issue in your browser.
+
+Every prompt starts with the same safety check: Claude first looks at `git status` and the current branch, and stops
+to ask you before switching branches or editing when there are uncommitted changes or another task's branch is checked
+out. It also follows the repository's own CLAUDE.md or AGENTS.md, and never commits or pushes unless you say so.
+
+Prompts ask Claude to read the issue with its Sentry tools first, so Claude Code works best with Sentry's MCP server
+added.
+
+## Install
+
+Download the zip for your Mac from the [latest GitHub release](https://github.com/shibbirweb/bugbell/releases/latest),
+unzip it and move `Bugbell.app` to `Applications`. Release builds are for Apple Silicon and Intel Macs; Windows and
+Linux builds come later.
+
+<!-- part 9: exact release file names -->
+
+**First open on macOS.** Bugbell is signed ad hoc, not notarized by Apple, so macOS blocks the first open. Open it once,
+then go to **System Settings > Privacy & Security** and click **Open Anyway** next to the Bugbell message. Or remove
+the quarantine flag in a terminal:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Bugbell.app
+```
+
+Bugbell has no Dock icon; look for the bell in the menu bar.
+
+### Build from source
+
+You need [Rust](https://rustup.rs) (stable). On macOS the Xcode Command Line Tools are enough
+(`xcode-select --install`); full Xcode is not needed.
+
+```bash
+git clone https://github.com/shibbirweb/bugbell.git
+cd bugbell
+cargo build --release
+```
+
+The binary is `target/release/bugbell`. Run it with no argument for the menu bar app.
+
+## Set up
+
+### Sentry token
+
+Bugbell uses a personal Sentry token, so it sees exactly what you see. In Sentry, open **User settings > Personal
+Tokens** (on sentry.io: `https://sentry.io/settings/account/api/auth-tokens/`) and create a token with read access
+only:
+
+| Scope | Access |
+|---|---|
+| Issue and Event | Read |
+| Project | Read |
+| Organization | Read |
+
+Paste it into Bugbell's Settings. It is stored only in the system keychain (service `bugbell`, account
+`sentry-token`), never in a file, and Bugbell never shows it again.
+
+### Settings
+
+Bugbell opens Settings on first launch. Later, choose **Settings** from the menu bar.
+
+| Field | Meaning |
+|---|---|
+| Sentry base URL | `https://sentry.io`, or your own Sentry server |
+| Organization slug | The organization part of your Sentry URLs, for example `acme` |
+| Token | Your personal token; shows "saved" once stored, with a button to remove it |
+| Poll minutes | How often to check Sentry (default 5) |
+| Snooze minutes | How long **Later** hides an issue (default 30) |
+| Claude command | The command that starts Claude Code (default `claude`) |
+| Start at login | Start Bugbell when you log in |
+| Project mapping | One line per Sentry project: `sentry-project = /path/to/repo` |
+
+A project mapping looks like this:
+
+```
+web-backend = /path/to/web-backend
+web-frontend = /path/to/web-frontend
+```
+
+**Test connection** runs one check and shows how many issues it found, or the error.
+
+### Menu bar
+
+| Item | What it does |
+|---|---|
+| Status line | "Watching, 2 new", "Paused", "Set up in Settings" or the last error |
+| Review issues | Opens the Issue window with the pending issues |
+| Check now | Checks Sentry right away |
+| Pause or Resume | Pause stops all checks until you resume |
+| Settings | Opens Settings |
+| Quit | Quits Bugbell |
+
+## Use it from Claude Code (MCP)
+
+The same binary run as `bugbell mcp` is a stdio [MCP](https://modelcontextprotocol.io) server over Bugbell's own
+state, settings and token. Add it to Claude Code once:
+
+```bash
+claude mcp add --scope user bugbell -- /Applications/Bugbell.app/Contents/MacOS/bugbell mcp
+```
+
+<!-- part 9: confirm the binary path inside the release app -->
+
+Then, in any Claude Code session, ask what is new. Claude can use these tools:
+
+| Tool | What it does |
+|---|---|
+| `list_issues` | Lists pending, snoozed or all issues, with the mapped repository folder |
+| `get_issue` | Shows everything Bugbell stored about one issue |
+| `check_now` | Checks Sentry now, with the same rules as the menu bar app |
+| `get_prompt` | Returns the prompt for an action (verify, reproduce, plan, fix, open), safety check included |
+| `set_status` | Marks an issue later, ignored or handled |
+
+The MCP mode never opens a terminal, never changes anything in Sentry and never returns your token. Claude works in
+the session you are already in. The menu bar app and the MCP server share the same state file safely, so both see the
+same list.
+
+### Skill
+
+`resources/skill/SKILL.md` is a Claude Code skill that tells Claude how to use these tools: check for new issues, show
+a short table, ask which issue and action, get the prompt and follow it, safety check first. Copy it to
+`~/.claude/skills/bugbell/SKILL.md` to use it in every project.
+
+## Where files live
+
+| File | macOS |
+|---|---|
+| `settings.json` | `~/Library/Application Support/io.github.shibbirweb.bugbell/` |
+| `state.json` | the same folder |
+| Prompt files | `prompts/` in the same folder, one `<short id>-<time>.md` per launch, removed after 30 days |
+
+On Linux the files go to `~/.config/bugbell/` (settings) and `~/.local/share/bugbell/` (state and prompts), and on
+Windows to `%APPDATA%\shibbirweb\bugbell\config\` (settings) and `%APPDATA%\shibbirweb\bugbell\data\`
+(state and prompts).
+
+## Privacy
+
+- Bugbell only sends GET requests to the Sentry server you configured. It never writes to Sentry.
+- The token lives only in the system keychain. It is never written to a file, logged or returned over MCP.
+- Issue titles, short ids and links are kept in `state.json`, and prompts in `prompts/`, on your machine only.
+- Bugbell sends nothing anywhere else: no analytics, no telemetry.
+
+## Building
+
+<!-- part 9: building notes from part 7 (macOS app bundle, Windows and Linux) -->
+
+`cargo build --release` builds the binary. A script to bundle the macOS app is on the way.
+
+## Releasing
+
+<!-- part 9: release notes from part 8 (Release workflow, CHANGELOG) -->
+
+Releases are built by the GitHub Actions Release workflow from `CHANGELOG.md`.
+
+## License
+
+Bugbell is open source under the [MIT license](LICENSE.md). Third-party licenses are listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+Bugbell is not affiliated with Sentry or Anthropic.
+
+The user interface is made with [Slint](https://slint.dev), used under the Slint Royalty-free license.
+
+<a href="https://slint.dev"><img src="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-whitebg.png" alt="Made with Slint" height="60"></a>
