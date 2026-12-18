@@ -330,3 +330,40 @@ fn two_threads_changing_the_state_in_a_loop_lose_no_update() {
     let state = AppState::load(data_dir.path()).unwrap();
     assert_eq!(state.issues.len(), 2 * updates_per_thread);
 }
+
+#[test]
+fn a_state_file_from_before_level_and_counts_loads_without_them() {
+    let data_dir = TempDir::new("state-older-record");
+    fs::write(
+        data_dir.path().join("state.json"),
+        r#"{"baselined":true,"issues":{"1":{"short_id":"WEB-1","title":"TypeError: example 1","project":"web-backend","permalink":"https://acme.sentry.example/issues/1/","status":"handled","snooze_until":null,"first_seen_by_app":5}}}"#,
+    )
+    .unwrap();
+
+    let state = AppState::load(data_dir.path()).unwrap();
+
+    let record = &state.issues["1"];
+    assert_eq!(record.short_id, "WEB-1");
+    assert_eq!(record.level, None);
+    assert_eq!(record.event_count, None);
+    assert_eq!(record.user_count, None);
+}
+
+#[test]
+fn level_and_counts_are_saved_when_sentry_reported_them() {
+    let data_dir = TempDir::new("state-record-counts");
+    let mut state = state_with(&[("1", IssueStatus::Pending, 100)]);
+    let record = state.issues.get_mut("1").unwrap();
+    record.level = Some("error".to_string());
+    record.event_count = Some(3);
+    record.user_count = Some(1);
+
+    state.save(data_dir.path()).unwrap();
+    let saved: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(data_dir.path().join("state.json")).unwrap()).unwrap();
+
+    assert_eq!(saved["issues"]["1"]["level"], "error");
+    assert_eq!(saved["issues"]["1"]["event_count"], 3);
+    assert_eq!(saved["issues"]["1"]["user_count"], 1);
+    assert_eq!(AppState::load(data_dir.path()).unwrap(), state);
+}

@@ -4,7 +4,7 @@ use crate::actions::template_form::{placeholder_warning, preview_template, varia
 use crate::config::templates::{PromptTemplate, Templates};
 use crate::support::errors::AppError;
 use crate::ui::handlers;
-use crate::ui::{UiContext, VariableRow, with_context};
+use crate::ui::{StatusTone, TemplateRow, TemplatesWindow, UiContext, VariableRow, with_context};
 
 pub fn wire(context: &UiContext) {
     let window = &context.templates_window;
@@ -35,7 +35,7 @@ pub fn wire(context: &UiContext) {
 /// changed, so it is never overwritten.
 pub fn open(context: &UiContext) {
     let window = &context.templates_window;
-    window.set_status_text(SharedString::new());
+    show_status(window, "", StatusTone::Neutral);
     match Templates::load(&context.paths.config_dir) {
         Ok(templates) => {
             window.set_can_edit(true);
@@ -44,7 +44,7 @@ pub fn open(context: &UiContext) {
         }
         Err(error) => {
             window.set_can_edit(false);
-            window.set_status_text(error.to_string().into());
+            show_status(window, &error.to_string(), StatusTone::Error);
         }
     }
     list_templates(context, None);
@@ -62,6 +62,14 @@ fn list_templates(context: &UiContext, keep_template_id: Option<&str>) {
         .iter()
         .map(|template| StandardListViewItem::from(template_row_text(template).as_str()))
         .collect();
+    let template_rows: Vec<TemplateRow> = templates
+        .templates
+        .iter()
+        .map(|template| TemplateRow {
+            name: template.name.as_str().into(),
+            is_builtin: template.builtin,
+        })
+        .collect();
     let selected_position = keep_template_id
         .and_then(|template_id| {
             templates
@@ -72,6 +80,7 @@ fn list_templates(context: &UiContext, keep_template_id: Option<&str>) {
         .unwrap_or(0);
     let selected_index = i32::try_from(selected_position).unwrap_or(0);
     window.set_templates(ModelRc::new(VecModel::from(rows)));
+    window.set_template_rows(ModelRc::new(VecModel::from(template_rows)));
     window.set_selected_template(selected_index);
     show_template(context, selected_index);
 }
@@ -114,7 +123,7 @@ fn add_template(context: &UiContext) {
 fn save(context: &UiContext) {
     let window = &context.templates_window;
     let Some(template) = shown_template(context) else {
-        window.set_status_text("Pick a template in the list first.".into());
+        show_status(window, "Pick a template in the list first.", StatusTone::Warning);
         return;
     };
     let name = window.get_name_text().to_string();
@@ -129,7 +138,7 @@ fn save(context: &UiContext) {
 fn reset_to_default(context: &UiContext) {
     let window = &context.templates_window;
     let Some(template) = shown_template(context) else {
-        window.set_status_text("Pick a template in the list first.".into());
+        show_status(window, "Pick a template in the list first.", StatusTone::Warning);
         return;
     };
     change_templates(context, "Template reset to its default text.", |templates| {
@@ -141,7 +150,7 @@ fn reset_to_default(context: &UiContext) {
 fn delete_template(context: &UiContext) {
     let window = &context.templates_window;
     let Some(template) = shown_template(context) else {
-        window.set_status_text("Pick a template in the list first.".into());
+        show_status(window, "Pick a template in the list first.", StatusTone::Warning);
         return;
     };
     change_templates(context, "Template deleted.", |templates| {
@@ -168,9 +177,9 @@ fn change_templates(
             context.watcher.borrow_mut().update_templates(templates);
             list_templates(context, Some(selected_template_id.as_str()));
             handlers::issues::templates_changed(context);
-            window.set_status_text(done_text.into());
+            show_status(window, done_text, StatusTone::Success);
         }
-        Err(error) => window.set_status_text(error.to_string().into()),
+        Err(error) => show_status(window, &error.to_string(), StatusTone::Error),
     }
 }
 
@@ -185,9 +194,18 @@ fn copy_variable(context: &UiContext, row_index: i32) {
     };
     let copied = arboard::Clipboard::new().and_then(|mut clipboard| clipboard.set_text(row.placeholder.clone()));
     match copied {
-        Ok(()) => window.set_status_text(format!("Copied {}", row.placeholder).into()),
-        Err(error) => window.set_status_text(format!("Cannot copy {}: {error}", row.placeholder).into()),
+        Ok(()) => show_status(window, &format!("Copied {}", row.placeholder), StatusTone::Success),
+        Err(error) => show_status(
+            window,
+            &format!("Cannot copy {}: {error}", row.placeholder),
+            StatusTone::Error,
+        ),
     }
+}
+
+fn show_status(window: &TemplatesWindow, message: &str, tone: StatusTone) {
+    window.set_status_text(message.into());
+    window.set_status_tone(tone);
 }
 
 /// The template whose text the form shows, found by id, whatever row the list has selected.

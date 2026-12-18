@@ -58,6 +58,12 @@ pub struct IssueRecord {
     pub status: IssueStatus,
     pub snooze_until: Option<i64>,
     pub first_seen_by_app: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub level: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub event_count: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user_count: Option<u64>,
 }
 
 /// The contents of `state.json`: every assigned issue the app knows, keyed by Sentry issue id.

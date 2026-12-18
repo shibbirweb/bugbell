@@ -1,6 +1,7 @@
 use slint::{ComponentHandle, ModelRc, SharedString, StandardListViewItem, VecModel};
 
 use crate::actions::build_prompt::append_note;
+use crate::actions::describe_issue::activity_text;
 use crate::actions::page_issue_list::{issue_page, next_shown_limit, show_more_text};
 use crate::actions::take_issue_action::find_repo_path;
 use crate::config::settings::OpenClaudeIn;
@@ -8,13 +9,13 @@ use crate::models::issue::{IssueRecord, IssueStatus};
 use crate::services::opener::open_link;
 use crate::support::action::Action;
 use crate::support::errors::AppError;
-use crate::ui::{UiContext, unix_now, with_context};
+use crate::ui::{IssueRow, IssueWindow, StatusTone, UiContext, unix_now, with_context};
 
 pub fn wire(context: &UiContext) {
     let window = &context.issue_window;
     window.on_view_changed(|| {
         with_context(|context| {
-            context.issue_window.set_status_text(SharedString::new());
+            show_status(&context.issue_window, "", StatusTone::Neutral);
             reset_shown_limit(context);
             reload(context, None);
         })
@@ -28,6 +29,11 @@ pub fn wire(context: &UiContext) {
     window.on_open_in_sentry(|| with_context(open_in_sentry));
     window.on_later(|| with_context(|context| change_status(context, Action::Later)));
     window.on_ignore(|| with_context(|context| change_status(context, Action::Ignore)));
+    window.on_dismiss(|| {
+        with_context(|context| {
+            let _ = context.issue_window.hide();
+        })
+    });
 }
 
 /// Opens on the New view, with the button for the Open Claude in setting as the primary one.
@@ -36,7 +42,7 @@ pub fn open(context: &UiContext) {
     let open_claude_in = context.watcher.borrow().settings().open_claude_in;
     window.set_prefers_claude_desktop(open_claude_in == OpenClaudeIn::ClaudeDesktop);
     window.set_show_all(false);
-    window.set_status_text(SharedString::new());
+    show_status(window, "", StatusTone::Neutral);
     show_template_names(context);
     reset_shown_limit(context);
     reload(context, None);
@@ -77,7 +83,7 @@ fn reload(context: &UiContext, keep_issue_id: Option<&str>) {
     let mut listed_issues = match listed_result {
         Ok(listed_issues) => listed_issues,
         Err(error) => {
-            window.set_status_text(error.to_string().into());
+            show_status(window, &error.to_string(), StatusTone::Error);
             Vec::new()
         }
     };
@@ -91,6 +97,7 @@ fn reload(context: &UiContext, keep_issue_id: Option<&str>) {
         .iter()
         .map(|(_, record)| StandardListViewItem::from(issue_row_text(record, is_showing_all).as_str()))
         .collect();
+    let issue_rows: Vec<IssueRow> = listed_issues.iter().map(|(_, record)| issue_row(record)).collect();
     let selected_position = keep_issue_id
         .and_then(|issue_id| listed_issues.iter().position(|(listed_id, _)| listed_id == issue_id))
         .unwrap_or(0);
@@ -100,9 +107,11 @@ fn reload(context: &UiContext, keep_issue_id: Option<&str>) {
         i32::try_from(selected_position).unwrap_or(0)
     };
     window.set_is_empty(listed_issues.is_empty());
+    window.set_empty_title(empty_title(is_showing_all).into());
     window.set_empty_text(empty_text(is_showing_all).into());
     *context.listed_issues.borrow_mut() = listed_issues;
     window.set_issues(ModelRc::new(VecModel::from(rows)));
+    window.set_issue_rows(ModelRc::new(VecModel::from(issue_rows)));
     window.set_show_more_text(show_more_text(page).into());
     context.set_pending_count(pending_count);
     window.set_selected_issue(selected_index);
@@ -123,20 +132,21 @@ fn show_issue(context: &UiContext, issue_index: i32) {
     let Some((_, record)) = listed_issue(context, issue_index) else {
         window.set_has_selection(false);
         window.set_prompt_text(SharedString::new());
-        window.set_issue_details(SharedString::new());
         window.set_issue_heading("Pick an issue".into());
+        show_issue_header(window, None);
         return;
     };
     window.set_has_selection(true);
     window.set_issue_heading(format!("{} {}", record.short_id, record.title).into());
-    window.set_issue_details(format!("Project {}\n{}", record.project, record.permalink).into());
+    show_issue_header(window, Some(&record));
     if find_repo_path(context.watcher.borrow().settings(), &record.project).is_none() {
-        window.set_status_text(
-            AppError::UnmappedProject {
+        show_status(
+            window,
+            &AppError::UnmappedProject {
                 project: record.project,
             }
-            .to_string()
-            .into(),
+            .to_string(),
+            StatusTone::Warning,
         );
     }
     refresh_prompt(context);
@@ -174,7 +184,7 @@ fn refresh_prompt(context: &UiContext) {
         Ok(prompt) => window.set_prompt_text(prompt.into()),
         Err(error) => {
             window.set_prompt_text(SharedString::new());
-            window.set_status_text(error.to_string().into());
+            show_status(window, &error.to_string(), StatusTone::Error);
         }
     }
 }
@@ -227,9 +237,13 @@ fn finish(
     match result {
         Ok(()) => {
             reload(context, Some(issue_id));
-            window.set_status_text(done_message(context, action, open_claude_in, record).into());
+            show_status(
+                window,
+                &done_message(context, action, open_claude_in, record),
+                StatusTone::Success,
+            );
         }
-        Err(error) => window.set_status_text(error.to_string().into()),
+        Err(error) => show_status(window, &error.to_string(), StatusTone::Error),
     }
 }
 
@@ -239,8 +253,8 @@ fn copy_prompt(context: &UiContext) {
     let prompt = append_note(&window.get_prompt_text(), typed_note(&note_text));
     let copied = arboard::Clipboard::new().and_then(|mut clipboard| clipboard.set_text(prompt));
     match copied {
-        Ok(()) => window.set_status_text("Prompt copied.".into()),
-        Err(error) => window.set_status_text(format!("Cannot copy the prompt: {error}").into()),
+        Ok(()) => show_status(window, "Prompt copied.", StatusTone::Success),
+        Err(error) => show_status(window, &format!("Cannot copy the prompt: {error}"), StatusTone::Error),
     }
 }
 
@@ -250,8 +264,34 @@ fn open_in_sentry(context: &UiContext) {
         return;
     };
     if let Err(error) = open_link(&record.permalink) {
-        window.set_status_text(error.to_string().into());
+        show_status(window, &error.to_string(), StatusTone::Error);
     }
+}
+
+/// The header above the prompt: short id, status, title, project, level and how often it happened.
+fn show_issue_header(window: &IssueWindow, record: Option<&IssueRecord>) {
+    let Some(record) = record else {
+        window.set_issue_short_id(SharedString::new());
+        window.set_issue_title("Pick an issue".into());
+        window.set_issue_status(SharedString::new());
+        window.set_issue_is_new(false);
+        window.set_issue_project(SharedString::new());
+        window.set_issue_level(SharedString::new());
+        window.set_issue_activity(SharedString::new());
+        return;
+    };
+    window.set_issue_short_id(record.short_id.as_str().into());
+    window.set_issue_title(record.title.as_str().into());
+    window.set_issue_status(record.status.label().into());
+    window.set_issue_is_new(record.status == IssueStatus::Pending);
+    window.set_issue_project(record.project.as_str().into());
+    window.set_issue_level(record.level.clone().unwrap_or_default().into());
+    window.set_issue_activity(activity_text(record).into());
+}
+
+fn show_status(window: &IssueWindow, message: &str, tone: StatusTone) {
+    window.set_status_text(message.into());
+    window.set_status_tone(tone);
 }
 
 fn listed_issue(context: &UiContext, issue_index: i32) -> Option<(String, IssueRecord)> {
@@ -295,6 +335,24 @@ fn issue_row_text(record: &IssueRecord, is_showing_all: bool) -> String {
         return format!("{} ({})  {}", record.short_id, record.status.label(), record.title);
     }
     format!("{}  {}", record.short_id, record.title)
+}
+
+/// One sidebar row: short id, title, project and, in All assigned, the status as a badge.
+fn issue_row(record: &IssueRecord) -> IssueRow {
+    IssueRow {
+        short_id: record.short_id.as_str().into(),
+        title: record.title.as_str().into(),
+        project: record.project.as_str().into(),
+        status: record.status.label().into(),
+        is_new: record.status == IssueStatus::Pending,
+    }
+}
+
+fn empty_title(is_showing_all: bool) -> &'static str {
+    if is_showing_all {
+        return "Nothing assigned";
+    }
+    "You're all caught up"
 }
 
 fn empty_text(is_showing_all: bool) -> &'static str {

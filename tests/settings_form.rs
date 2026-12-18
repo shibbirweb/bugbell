@@ -2,7 +2,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use app::actions::settings_form::{
-    SettingsForm, form_from_settings, missing_repo_folders, open_claude_in_at, open_claude_in_index,
+    SettingsForm, form_from_settings, mapping_problem, missing_repo_folders, open_claude_in_at, open_claude_in_index,
     open_claude_in_labels, settings_from_form, token_to_save,
 };
 use app::config::settings::{OpenClaudeIn, ProjectMapping, Settings};
@@ -198,4 +198,14 @@ fn a_new_form_keeps_the_terminal_default() {
         settings_from_form(&form).unwrap().open_claude_in,
         OpenClaudeIn::Terminal
     );
+}
+
+#[test]
+fn mapping_problem_names_the_first_bad_line_while_typing() {
+    assert_eq!(
+        mapping_problem("web-backend = /path/to/repo\n# a comment\n\napi = /path/to/api"),
+        ""
+    );
+    assert_eq!(mapping_problem(""), "");
+    assert!(mapping_problem("web-backend = /path/to/repo\nno equals sign here").starts_with("line 2:"));
 }

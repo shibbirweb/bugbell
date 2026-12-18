@@ -165,7 +165,9 @@ Paste it into Bugbell's Settings. It is stored only in the system keychain (serv
 
 ### Settings
 
-Bugbell opens Settings on first launch. Later, choose **Settings** from the menu bar.
+Bugbell opens Settings on first launch. Later, choose **Settings...** from the menu bar. The fields are grouped into
+Sentry, Checking, General, Claude and Projects. Return saves, Escape cancels, and a reason Save stopped shows in red
+above the buttons.
 
 | Field | Meaning |
 |---|---|
@@ -178,7 +180,7 @@ Bugbell opens Settings on first launch. Later, choose **Settings** from the menu
 | Claude command | The command that starts Claude Code (default `claude`) |
 | Open Claude in | **Terminal** (default) or **Claude Desktop**: the main button in the Issue window. Claude Desktop shows the prompt for you to send and asks you to confirm the folder |
 | Start at login | Start Bugbell when you log in |
-| Project mapping | One line per Sentry project: `sentry-project = /path/to/repo` |
+| Project mapping | One line per Sentry project: `sentry-project = /path/to/repo`; a wrong line is named under the box while you type |
 
 A project mapping looks like this:
 
@@ -187,19 +189,19 @@ web-backend = /path/to/web-backend
 web-frontend = /path/to/web-frontend
 ```
 
-**Test connection** runs one check and shows how many issues it found, or the error.
+**Test connection** runs one check and shows how many issues it found, or the error, next to the button.
 
 ### Menu bar
 
 | Item | What it does |
 |---|---|
 | Status line | "Watching, 2 new", "Paused", "Set up in Settings" or the last error |
-| Review issues | Opens the Issue window with the new issues; **All assigned** shows every issue assigned to you |
+| Review issues | Opens the Issue window with the new issues, and shows how many are new; **All assigned** shows every issue assigned to you |
 | Check now | Checks Sentry right away |
 | Pause or Resume | Pause stops all checks until you resume |
-| Settings | Opens Settings |
 | Prompt templates... | Opens the template editor |
-| Quit | Quits Bugbell |
+| Settings... | Opens Settings |
+| Quit Bugbell | Quits Bugbell |
 
 ## Use it from Claude Code (MCP)
 

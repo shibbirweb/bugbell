@@ -70,6 +70,14 @@ pub fn settings_from_form(form: &SettingsForm) -> Result<Settings, AppError> {
     })
 }
 
+/// The first problem in the Projects lines, shown under the editor while the user types; empty when they are fine.
+pub fn mapping_problem(mapping_text: &str) -> String {
+    match parse_project_mappings(mapping_text) {
+        Ok(_) => String::new(),
+        Err(error) => error.to_string(),
+    }
+}
+
 /// The Open Claude in choices in the order the Settings window lists them.
 pub fn open_claude_in_labels() -> Vec<&'static str> {
     OpenClaudeIn::all().into_iter().map(OpenClaudeIn::label).collect()

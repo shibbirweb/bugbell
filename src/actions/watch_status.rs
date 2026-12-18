@@ -33,6 +33,14 @@ impl WatchStatus {
         }
     }
 
+    /// The tray's Review issues item, with the number of new issues when any wait.
+    pub fn review_label(&self) -> String {
+        match self.pending_count {
+            0 => "Review issues".to_string(),
+            pending_count => format!("Review issues ({pending_count} new)"),
+        }
+    }
+
     /// The pending count next to the menu bar icon; nothing when no issue waits.
     pub fn tray_title(&self) -> Option<String> {
         if self.pending_count == 0 {

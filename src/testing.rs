@@ -67,6 +67,9 @@ pub fn sample_record(issue_id: &str, status: IssueStatus, first_seen_by_app: i64
         status,
         snooze_until: None,
         first_seen_by_app,
+        level: None,
+        event_count: None,
+        user_count: None,
     }
 }
 

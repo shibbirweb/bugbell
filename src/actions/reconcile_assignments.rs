@@ -69,6 +69,9 @@ fn baseline(fetched: &[Issue], now: i64) -> ReconcileOutcome {
 fn refresh_known(mut record: IssueRecord, issue: &Issue, now: i64) -> (IssueRecord, bool) {
     record.title = issue.title.clone();
     record.permalink = issue.permalink.clone();
+    record.level = issue.level.clone();
+    record.event_count = issue.count;
+    record.user_count = issue.user_count;
     let is_due = record.status == IssueStatus::Snoozed && record.snooze_until.is_none_or(|until| until <= now);
     if is_due {
         record.status = IssueStatus::Pending;
@@ -86,5 +89,8 @@ fn new_record(issue: &Issue, status: IssueStatus, now: i64) -> IssueRecord {
         status,
         snooze_until: None,
         first_seen_by_app: now,
+        level: issue.level.clone(),
+        event_count: issue.count,
+        user_count: issue.user_count,
     }
 }

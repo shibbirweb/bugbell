@@ -1,9 +1,14 @@
-import { Button, CheckBox, ComboBox, GridBox, LineEdit, SpinBox, TextEdit, VerticalBox } from "std-widgets.slint";
+import { Button, CheckBox, ComboBox, LineEdit, SpinBox, TextEdit } from "std-widgets.slint";
+import { FormRow, SectionBox, StatusLine, StatusTone, Theme } from "theme.slint";
 
 export component SettingsWindow inherits Window {
     title: "Bugbell Settings";
-    preferred-width: 580px;
-    preferred-height: 600px;
+    preferred-width: 900px;
+    preferred-height: 580px;
+    min-width: 860px;
+    min-height: 560px;
+    default-font-size: Theme.font-body;
+    forward-focus: key-scope;
 
     in-out property <string> sentry-base-url;
     in-out property <string> org-slug;
@@ -17,7 +22,11 @@ export component SettingsWindow inherits Window {
     in-out property <bool> start-at-login;
     in-out property <int> issues-per-load: 10;
     in-out property <string> mapping-text;
+    in property <string> mapping-error;
+    in property <string> connection-text;
+    in property <StatusTone> connection-tone;
     in property <string> status-text;
+    in property <StatusTone> status-tone;
     in property <bool> is-testing;
 
     callback save();
@@ -25,182 +34,249 @@ export component SettingsWindow inherits Window {
     callback remove-token();
     callback cancel();
     callback open-templates();
+    callback mapping-edited();
 
-    VerticalBox {
-        GridBox {
-            padding: 0px;
-            Row {
-                Text {
-                    text: "Sentry URL";
-                    vertical-alignment: center;
-                }
-
-                LineEdit {
-                    text <=> root.sentry-base-url;
-                    placeholder-text: "https://sentry.io";
-                }
+    key-scope := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.cancel();
+                return accept;
             }
-
-            Row {
-                Text {
-                    text: "Organization slug";
-                    vertical-alignment: center;
-                }
-
-                LineEdit {
-                    text <=> root.org-slug;
-                    placeholder-text: "acme";
-                }
+            if event.text == Key.Return {
+                root.save();
+                return accept;
             }
+            reject
+        }
 
-            Row {
-                Text {
-                    text: "Personal token";
-                    vertical-alignment: center;
-                }
+        VerticalLayout {
+            padding: Theme.space-xl;
+            spacing: Theme.space-l;
 
-                HorizontalLayout {
-                    spacing: 8px;
-                    LineEdit {
-                        input-type: password;
-                        text <=> root.token-text;
-                        placeholder-text: root.has-token ? "saved" : "a token with event:read";
+            HorizontalLayout {
+                spacing: Theme.space-xl;
+                vertical-stretch: 1;
+
+                VerticalLayout {
+                    width: (root.width - 3 * Theme.space-xl) / 2;
+                    spacing: Theme.space-l;
+                    alignment: start;
+
+                    SectionBox {
+                        title: "Sentry";
+                        FormRow {
+                            label: "Sentry URL";
+                            LineEdit {
+                                text <=> root.sentry-base-url;
+                                placeholder-text: "https://sentry.io";
+                                accepted => {
+                                    root.save();
+                                }
+                            }
+                        }
+
+                        FormRow {
+                            label: "Organization";
+                            LineEdit {
+                                text <=> root.org-slug;
+                                placeholder-text: "acme";
+                                accepted => {
+                                    root.save();
+                                }
+                            }
+                        }
+
+                        FormRow {
+                            label: "Personal token";
+                            LineEdit {
+                                input-type: password;
+                                text <=> root.token-text;
+                                placeholder-text: root.has-token ? "Saved in the keychain" : "A token with event:read";
+                                accepted => {
+                                    root.save();
+                                }
+                            }
+
+                            Button {
+                                text: "Remove";
+                                enabled: root.has-token;
+                                clicked => {
+                                    root.remove-token();
+                                }
+                            }
+                        }
+
+                        FormRow {
+                            label: "";
+                            Button {
+                                text: root.is-testing ? "Testing..." : "Test connection";
+                                enabled: !root.is-testing;
+                                clicked => {
+                                    root.test-connection();
+                                }
+                            }
+
+                            StatusLine {
+                                horizontal-stretch: 1;
+                                text: root.connection-text;
+                                tone: root.connection-tone;
+                            }
+                        }
                     }
 
-                    Button {
-                        text: "Remove token";
-                        enabled: root.has-token;
-                        clicked => {
-                            root.remove-token();
+                    SectionBox {
+                        title: "Checking";
+                        FormRow {
+                            label: "Check every";
+                            SpinBox {
+                                minimum: 1;
+                                maximum: 1440;
+                                value <=> root.poll-minutes;
+                            }
+
+                            Text {
+                                text: "minutes";
+                                vertical-alignment: center;
+                                color: Theme.secondary-text;
+                                min-width: 60px;
+                            }
+                        }
+
+                        FormRow {
+                            label: "Later snoozes for";
+                            SpinBox {
+                                minimum: 1;
+                                maximum: 10080;
+                                value <=> root.snooze-minutes;
+                            }
+
+                            Text {
+                                text: "minutes";
+                                vertical-alignment: center;
+                                color: Theme.secondary-text;
+                                min-width: 60px;
+                            }
+                        }
+
+                        FormRow {
+                            label: "Issues per load";
+                            SpinBox {
+                                minimum: 5;
+                                maximum: 100;
+                                value <=> root.issues-per-load;
+                            }
+
+                            Text {
+                                text: "issues";
+                                vertical-alignment: center;
+                                color: Theme.secondary-text;
+                                min-width: 60px;
+                            }
+                        }
+                    }
+
+                    SectionBox {
+                        title: "General";
+                        FormRow {
+                            label: "";
+                            CheckBox {
+                                text: "Start at login";
+                                checked <=> root.start-at-login;
+                            }
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    width: (root.width - 3 * Theme.space-xl) / 2;
+                    spacing: Theme.space-l;
+
+                    SectionBox {
+                        title: "Claude";
+                        FormRow {
+                            label: "Open Claude in";
+                            ComboBox {
+                                model: root.open-claude-in-labels;
+                                current-index <=> root.open-claude-in-index;
+                            }
+                        }
+
+                        FormRow {
+                            label: "Claude command";
+                            LineEdit {
+                                text <=> root.claude-command;
+                                placeholder-text: "claude";
+                                accepted => {
+                                    root.save();
+                                }
+                            }
+                        }
+
+                        FormRow {
+                            label: "Prompts";
+                            Button {
+                                text: "Prompt templates...";
+                                clicked => {
+                                    root.open-templates();
+                                }
+                            }
+
+                            Rectangle {
+                                horizontal-stretch: 1;
+                            }
+                        }
+                    }
+
+                    SectionBox {
+                        title: "Projects";
+                        vertical-stretch: 1;
+                        Text {
+                            text: "One Sentry project per line, then = and its local repo folder. Lines starting with # are skipped.";
+                            wrap: word-wrap;
+                            color: Theme.secondary-text;
+                        }
+
+                        TextEdit {
+                            text <=> root.mapping-text;
+                            wrap: no-wrap;
+                            font-family: Theme.monospace-font;
+                            placeholder-text: "web-backend = /path/to/web-backend\nmobile-api = /path/to/mobile-api";
+                            min-height: 110px;
+                            vertical-stretch: 1;
+                            edited(mapping) => {
+                                root.mapping-edited();
+                            }
+                        }
+
+                        if root.mapping-error != "": StatusLine {
+                            text: root.mapping-error;
+                            tone: StatusTone.error;
                         }
                     }
                 }
             }
 
-            Row {
-                Text {
-                    text: "Check every (minutes)";
-                    vertical-alignment: center;
+            HorizontalLayout {
+                spacing: Theme.space-s;
+                StatusLine {
+                    horizontal-stretch: 1;
+                    text: root.status-text;
+                    tone: root.status-tone;
                 }
 
-                SpinBox {
-                    minimum: 1;
-                    maximum: 1440;
-                    value <=> root.poll-minutes;
-                }
-            }
-
-            Row {
-                Text {
-                    text: "Later snoozes for (minutes)";
-                    vertical-alignment: center;
+                Button {
+                    text: "Cancel";
+                    clicked => {
+                        root.cancel();
+                    }
                 }
 
-                SpinBox {
-                    minimum: 1;
-                    maximum: 10080;
-                    value <=> root.snooze-minutes;
-                }
-            }
-
-            Row {
-                Text {
-                    text: "Issues per load";
-                    vertical-alignment: center;
-                }
-
-                SpinBox {
-                    minimum: 5;
-                    maximum: 100;
-                    value <=> root.issues-per-load;
-                }
-            }
-
-            Row {
-                Text {
-                    text: "Claude command";
-                    vertical-alignment: center;
-                }
-
-                LineEdit {
-                    text <=> root.claude-command;
-                    placeholder-text: "claude";
-                }
-            }
-
-            Row {
-                Text {
-                    text: "Open Claude in";
-                    vertical-alignment: center;
-                }
-
-                ComboBox {
-                    model: root.open-claude-in-labels;
-                    current-index <=> root.open-claude-in-index;
-                }
-            }
-
-            Row {
-                Text {
-                    text: "";
-                }
-
-                CheckBox {
-                    text: "Start at login";
-                    checked <=> root.start-at-login;
-                }
-            }
-        }
-
-        Text {
-            text: "Projects, one per line: sentry_project = /path/to/repo";
-        }
-
-        TextEdit {
-            text <=> root.mapping-text;
-            wrap: no-wrap;
-            min-height: 120px;
-            vertical-stretch: 1;
-        }
-
-        Text {
-            text: root.status-text;
-            wrap: word-wrap;
-        }
-
-        HorizontalLayout {
-            spacing: 8px;
-            Button {
-                text: root.is-testing ? "Testing..." : "Test connection";
-                enabled: !root.is-testing;
-                clicked => {
-                    root.test-connection();
-                }
-            }
-
-            Button {
-                text: "Prompt templates...";
-                clicked => {
-                    root.open-templates();
-                }
-            }
-
-            Rectangle {
-                horizontal-stretch: 1;
-            }
-
-            Button {
-                text: "Cancel";
-                clicked => {
-                    root.cancel();
-                }
-            }
-
-            Button {
-                text: "Save";
-                primary: true;
-                clicked => {
-                    root.save();
+                Button {
+                    text: "Save";
+                    primary: true;
+                    clicked => {
+                        root.save();
+                    }
                 }
             }
         }
