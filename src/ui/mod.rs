@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
@@ -33,6 +33,7 @@ pub struct UiContext {
     pub tray: RefCell<Option<Tray>>,
     pub watch_status: RefCell<WatchStatus>,
     pub listed_issues: RefCell<Vec<(String, IssueRecord)>>,
+    pub shown_limit: Cell<usize>,
 }
 
 thread_local! {
@@ -74,6 +75,7 @@ pub fn run(configured_app: App) -> Result<(), slint::PlatformError> {
             ..WatchStatus::default()
         }),
         listed_issues: RefCell::new(Vec::new()),
+        shown_limit: Cell::new(0),
     });
     install(context);
     tray::forward_menu_events();

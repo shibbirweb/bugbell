@@ -17,6 +17,7 @@ pub struct Settings {
     pub claude_command: String,
     pub open_claude_in: OpenClaudeIn,
     pub start_at_login: bool,
+    pub issues_per_load: u32,
     pub projects: Vec<ProjectMapping>,
 }
 
@@ -48,6 +49,7 @@ impl Default for Settings {
             claude_command: "claude".to_string(),
             open_claude_in: OpenClaudeIn::Terminal,
             start_at_login: false,
+            issues_per_load: 10,
             projects: Vec::new(),
         }
     }
@@ -55,12 +57,28 @@ impl Default for Settings {
 
 impl Settings {
     pub fn load(config_dir: &Path) -> Result<Settings, AppError> {
-        read_json_or_default(&config_dir.join("settings.json"))
+        let settings: Settings = read_json_or_default(&config_dir.join("settings.json"))?;
+        Ok(settings.with_issues_per_load_in_range())
     }
 
     pub fn save(&self, config_dir: &Path) -> Result<(), AppError> {
-        write_json_atomic(&config_dir.join("settings.json"), self)
+        write_json_atomic(
+            &config_dir.join("settings.json"),
+            &self.clone().with_issues_per_load_in_range(),
+        )
     }
+
+    fn with_issues_per_load_in_range(self) -> Settings {
+        Settings {
+            issues_per_load: clamp_issues_per_load(self.issues_per_load),
+            ..self
+        }
+    }
+}
+
+/// The Issue window lists 5 to 100 issues per load.
+pub fn clamp_issues_per_load(issues_per_load: u32) -> u32 {
+    issues_per_load.clamp(5, 100)
 }
 
 impl OpenClaudeIn {

@@ -168,7 +168,9 @@ Config dir and data dir come from `directories::ProjectDirs::from("io.github", "
   "poll_minutes": 5,
   "snooze_minutes": 30,
   "claude_command": "claude",
+  "open_claude_in": "terminal",
   "start_at_login": false,
+  "issues_per_load": 10,
   "projects": [
     { "sentry_project": "web-backend", "repo_path": "/path/to/repo" }
   ]
@@ -232,7 +234,7 @@ Parallel runs (D21, D27): parts 3 and 4 may run at the same time after part 2, a
 - [x] Part 7 packaging (2026-12-19, merged into `main`)
 - [x] Part 7b Issue window and Claude Desktop (2026-12-19, merged into `main`)
 - [x] Part 7c prompt templates (2026-12-19, merged into `main`)
-- [ ] Part 7e list paging
+- [x] Part 7e list paging (2026-12-19, merged into `main`)
 - [ ] Part 7d UI polish
 - [x] Part 8 release workflow (2026-12-18, merged into `main`)
 - [x] Part 8b README, license and diagram (2026-12-18, merged into `main`)
@@ -294,7 +296,8 @@ Each part replaces this section when it ends.
 Advisor (2026-12-19, written before compacting the advisor session):
 - Merged into `main` and pushed: parts 1, 2, 3, 4, 5, 6, 7, 7b, 8, 8b, 8c. `main` is at the plan commit after part 7; CI green on `5c24db8` (fmt, clippy, tests, changelog, app build). Landing page live at https://shibbir.me/bugbell/ (GitHub Pages, shibbirweb.github.io redirects there).
 - Merged: part 7c (prompt templates, issue #14), squashed into one commit on 2026-12-19.
-- Next: part 7e (list paging, issue #16, D42) after 7c is merged, in a new worktree (the user said yes on 2026-12-19: start it right after the 7c merge); then part 7d (UI polish, issue #15); then part 9 (final check, issue #9) alone, last. The user asked for part 9 after part 7; it now waits for 7c, 7e and 7d.
+- Merged: part 7e (list paging, issue #16), squashed into one commit on 2026-12-19.
+- Next: part 7d (UI polish, issue #15) in a new worktree, started on the user's word; then part 9 (final check, issue #9) alone, last. The user asked for part 9 after part 7; it now waits for 7c, 7e and 7d.
 - Standing user instructions: the user clicks through hands-on checks, guided one step at a time, and the session checks the saved files (D45); merge finished parts after their checks and CI; push `main` after merges; archive a part's session after its merge only when the user says so; remove merged worktrees; no local Rust builds (CI builds, `gh workflow run CI --ref <branch>` when GitHub has no Apple Silicon runner, never delete or force-push branches); scan for the private names in `private.local.md` before every push.
 - The user is running the CI build of `main` from `/tmp/bugbell-main/Bugbell.app`.
 
@@ -442,3 +445,15 @@ Part 7c:
 - Files: `Cargo.toml`, `Cargo.lock`, `src/config/{templates,mod}.rs`, `src/actions/{build_prompt,take_issue_action,template_form,mod}.rs`, `src/services/watcher.rs`, `src/support/{action,errors}.rs`, `src/console/mcp.rs`, `src/app.rs`, `src/ui/{mod,tray}.rs`, `src/ui/handlers/{issues,settings,templates,mod}.rs`, `resources/ui/{app,issues,settings,templates}.slint`, `resources/skill/SKILL.md`, `tests/{templates,templates_window,prompts,mcp,watcher}.rs`, `README.md`, `CHANGELOG.md`; `docs/plan/facts.md` (F7c01 to F7c04), this README (D40, Status line, this block).
 - Open questions: none.
 
+Part 7e:
+- Done (2026-12-19), in worktree `worktrees/part-7e` on branch `part-7e` from `main` at `9451ca1`, pushed: `1bd0880 feat:[#16] list issues a page at a time with Show more and an Issues per load setting`. CI run 50392373718 green on all three jobs (fmt, clippy, every test; changelog; `build (macOS arm64)` with the `bugbell-macos-arm64-app` artifact). No local build, so no `target/` and no `cargo clean` needed. Not merged, `main` untouched.
+- Hands-on (D45, the user clicked, the session read the files): passed (F7e01). Not tried by hand: the New view with more than one page (no pending issues in the user's state; the window test covers it) and Later or Ignore while paged (window test).
+- What exists: `Settings.issues_per_load: u32` (default 10; an older `settings.json` loads as 10; `Settings::load` and `save` keep it within 5 to 100 through `clamp_issues_per_load`); `SettingsForm.issues_per_load: i32` (clamped in `settings_from_form`); Settings window: "Issues per load" SpinBox (5 to 100) under "Later snoozes for (minutes)". `src/actions/page_issue_list.rs`: `IssuePage { shown_count, left_count }`, `issue_page(issue_count, shown_limit)`, `next_shown_limit(shown_count, issues_per_load)`, `show_more_text(page)` ("Show more (N left)", empty when nothing is left). `UiContext.shown_limit: Cell<usize>`; `listed_issues` now holds only the shown rows, so `listed_issue` maps row numbers to the shown slice; the tray count is still counted over the whole view before cutting. Issue window: `show-more-text` and `show-more` callback, the button under the list shows only when issues are left. Opening the window and switching view reset the limit to the setting; Show more adds one load and keeps the selected issue; reload after an action keeps the limit and the selection when still shown.
+- Untouched: `fetch_assigned`, `reconcile`, `src/services/watcher.rs`, `src/jobs/`, `src/console/mcp.rs` (no diff from `9451ca1`).
+- Tests: `tests/page_issue_list.rs` (6: first page, next page, shorter last page, empty list, one exact load, shrunken list), `tests/issue_window.rs` (1, the real Issue window and handlers over 25 pending issues: Show more, selection kept, Later, view switch, a smaller setting), new cases in `tests/settings.rs` (default, older file, clamping on load and save) and `tests/settings_form.rs` (clamping, default).
+- Docs: README (How it works paragraph, Settings table row), CHANGELOG (one Features line); this README's File formats example gained `issues_per_load` (and the missing `open_claude_in` line from 7b).
+- For 7d: style the Show more button and the Issues per load field with the rest. The first Save in the hands-on check left Settings open with a message the user did not read out and wrote nothing; a second Save worked. Cause unknown; if 7d sees Settings stay open after Save, read the status line.
+- Left for the advisor: merge `part-7e`. The test app the session started may still be running from the session scratchpad (the user quits it from the menu). The user's `settings.json` now has `issues_per_load` 7; set it back in Settings if wanted.
+- Decisions: none new. Facts F7e01.
+- Files: `src/config/settings.rs`, `src/actions/{settings_form,page_issue_list,mod}.rs`, `src/ui/mod.rs`, `src/ui/handlers/{issues,settings}.rs`, `resources/ui/{issues,settings}.slint`, `tests/{page_issue_list,issue_window,settings,settings_form,templates_window}.rs`, `README.md`, `CHANGELOG.md`; `docs/plan/facts.md` (F7e01), this README (File formats, Status line, this block).
+- Open questions: none.

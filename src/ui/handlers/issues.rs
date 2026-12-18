@@ -1,6 +1,7 @@
 use slint::{ComponentHandle, ModelRc, SharedString, StandardListViewItem, VecModel};
 
 use crate::actions::build_prompt::append_note;
+use crate::actions::page_issue_list::{issue_page, next_shown_limit, show_more_text};
 use crate::actions::take_issue_action::find_repo_path;
 use crate::config::settings::OpenClaudeIn;
 use crate::models::issue::{IssueRecord, IssueStatus};
@@ -14,9 +15,11 @@ pub fn wire(context: &UiContext) {
     window.on_view_changed(|| {
         with_context(|context| {
             context.issue_window.set_status_text(SharedString::new());
+            reset_shown_limit(context);
             reload(context, None);
         })
     });
+    window.on_show_more(|| with_context(show_more));
     window.on_issue_selected(|issue_index| with_context(|context| show_issue(context, issue_index)));
     window.on_action_selected(|_| with_context(refresh_prompt));
     window.on_start_in_terminal(|| with_context(|context| launch(context, OpenClaudeIn::Terminal)));
@@ -35,6 +38,7 @@ pub fn open(context: &UiContext) {
     window.set_show_all(false);
     window.set_status_text(SharedString::new());
     show_template_names(context);
+    reset_shown_limit(context);
     reload(context, None);
     if let Err(error) = window.show() {
         eprintln!("bugbell: cannot show the Issue window: {error}");
@@ -47,8 +51,21 @@ pub fn templates_changed(context: &UiContext) {
     refresh_prompt(context);
 }
 
-/// Lists the issues of the current view again (New: the pending ones, All assigned: every assigned one) and selects
-/// `keep_issue_id` when it is still listed, otherwise the first issue.
+/// Adds the next load of issues under the ones listed, keeping the selected issue.
+fn show_more(context: &UiContext) {
+    let selected_issue_id =
+        listed_issue(context, context.issue_window.get_selected_issue()).map(|(issue_id, _)| issue_id);
+    let issues_per_load = context.watcher.borrow().settings().issues_per_load;
+    let shown_count = context.listed_issues.borrow().len();
+    context.shown_limit.set(next_shown_limit(
+        shown_count,
+        usize::try_from(issues_per_load).unwrap_or(usize::MAX),
+    ));
+    reload(context, selected_issue_id.as_deref());
+}
+
+/// Lists the issues of the current view again (New: the pending ones, All assigned: every assigned one), up to the
+/// shown limit, and selects `keep_issue_id` when it is still listed, otherwise the first issue.
 fn reload(context: &UiContext, keep_issue_id: Option<&str>) {
     let window = &context.issue_window;
     let is_showing_all = window.get_show_all();
@@ -57,21 +74,23 @@ fn reload(context: &UiContext, keep_issue_id: Option<&str>) {
     } else {
         context.watcher.borrow().pending_issues()
     };
-    let listed_issues = match listed_result {
+    let mut listed_issues = match listed_result {
         Ok(listed_issues) => listed_issues,
         Err(error) => {
             window.set_status_text(error.to_string().into());
             Vec::new()
         }
     };
-    let rows: Vec<StandardListViewItem> = listed_issues
-        .iter()
-        .map(|(_, record)| StandardListViewItem::from(issue_row_text(record, is_showing_all).as_str()))
-        .collect();
     let pending_count = listed_issues
         .iter()
         .filter(|(_, record)| record.status == IssueStatus::Pending)
         .count();
+    let page = issue_page(listed_issues.len(), context.shown_limit.get());
+    listed_issues.truncate(page.shown_count);
+    let rows: Vec<StandardListViewItem> = listed_issues
+        .iter()
+        .map(|(_, record)| StandardListViewItem::from(issue_row_text(record, is_showing_all).as_str()))
+        .collect();
     let selected_position = keep_issue_id
         .and_then(|issue_id| listed_issues.iter().position(|(listed_id, _)| listed_id == issue_id))
         .unwrap_or(0);
@@ -84,9 +103,18 @@ fn reload(context: &UiContext, keep_issue_id: Option<&str>) {
     window.set_empty_text(empty_text(is_showing_all).into());
     *context.listed_issues.borrow_mut() = listed_issues;
     window.set_issues(ModelRc::new(VecModel::from(rows)));
+    window.set_show_more_text(show_more_text(page).into());
     context.set_pending_count(pending_count);
     window.set_selected_issue(selected_index);
     show_issue(context, selected_index);
+}
+
+/// Opening the window or switching the view lists one load again, as many as the Issues per load setting.
+fn reset_shown_limit(context: &UiContext) {
+    let issues_per_load = context.watcher.borrow().settings().issues_per_load;
+    context
+        .shown_limit
+        .set(usize::try_from(issues_per_load).unwrap_or(usize::MAX));
 }
 
 fn show_issue(context: &UiContext, issue_index: i32) {

@@ -31,6 +31,7 @@ fn default_settings_match_the_documented_values() {
     assert_eq!(settings.claude_command, "claude");
     assert_eq!(settings.open_claude_in, OpenClaudeIn::Terminal);
     assert!(!settings.start_at_login);
+    assert_eq!(settings.issues_per_load, 10);
     assert!(settings.projects.is_empty());
 }
 
@@ -72,6 +73,7 @@ fn settings_file_uses_the_documented_format() {
             "claude_command": "claude",
             "open_claude_in": "terminal",
             "start_at_login": false,
+            "issues_per_load": 10,
             "projects": [
                 { "sentry_project": "web-backend", "repo_path": "/path/to/repo" },
             ],
@@ -117,6 +119,58 @@ fn a_settings_file_from_before_open_claude_in_opens_claude_in_the_terminal() {
 
     assert_eq!(loaded.open_claude_in, OpenClaudeIn::Terminal);
     assert!(loaded.start_at_login);
+}
+
+#[test]
+fn a_settings_file_from_before_issues_per_load_lists_ten_issues_per_load() {
+    let config_dir = TempDir::new("settings-issues-per-load-missing");
+    fs::write(
+        config_dir.path().join("settings.json"),
+        r#"{"org_slug": "acme", "poll_minutes": 7, "open_claude_in": "claude_desktop", "projects": []}"#,
+    )
+    .unwrap();
+
+    let loaded = Settings::load(config_dir.path()).unwrap();
+
+    assert_eq!(loaded.issues_per_load, 10);
+    assert_eq!(loaded.poll_minutes, 7);
+    assert_eq!(loaded.open_claude_in, OpenClaudeIn::ClaudeDesktop);
+}
+
+#[test]
+fn issues_per_load_is_kept_within_5_to_100_when_loading() {
+    let config_dir = TempDir::new("settings-issues-per-load-load");
+    let settings_file = config_dir.path().join("settings.json");
+
+    fs::write(&settings_file, r#"{"issues_per_load": 2}"#).unwrap();
+    assert_eq!(Settings::load(config_dir.path()).unwrap().issues_per_load, 5);
+
+    fs::write(&settings_file, r#"{"issues_per_load": 500}"#).unwrap();
+    assert_eq!(Settings::load(config_dir.path()).unwrap().issues_per_load, 100);
+
+    fs::write(&settings_file, r#"{"issues_per_load": 25}"#).unwrap();
+    assert_eq!(Settings::load(config_dir.path()).unwrap().issues_per_load, 25);
+}
+
+#[test]
+fn issues_per_load_is_kept_within_5_to_100_when_saving() {
+    let config_dir = TempDir::new("settings-issues-per-load-save");
+    let saved_value = |issues_per_load: u32| {
+        Settings {
+            issues_per_load,
+            ..Settings::default()
+        }
+        .save(config_dir.path())
+        .unwrap();
+        let saved: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(config_dir.path().join("settings.json")).unwrap()).unwrap();
+        saved["issues_per_load"].clone()
+    };
+
+    assert_eq!(saved_value(0), serde_json::json!(5));
+    assert_eq!(saved_value(101), serde_json::json!(100));
+    assert_eq!(saved_value(5), serde_json::json!(5));
+    assert_eq!(saved_value(100), serde_json::json!(100));
 }
 
 #[test]

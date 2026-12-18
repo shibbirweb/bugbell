@@ -39,6 +39,7 @@ pub fn open(context: &UiContext) {
     window.set_claude_command(form.claude_command.into());
     window.set_open_claude_in_index(open_claude_in_index(form.open_claude_in));
     window.set_start_at_login(form.start_at_login);
+    window.set_issues_per_load(form.issues_per_load);
     window.set_mapping_text(form.mapping_text.into());
     window.set_status_text(SharedString::new());
     if let Err(error) = window.show() {
@@ -141,6 +142,7 @@ fn read_form(window: &SettingsWindow) -> SettingsForm {
         claude_command: window.get_claude_command().to_string(),
         open_claude_in: open_claude_in_at(window.get_open_claude_in_index()),
         start_at_login: window.get_start_at_login(),
+        issues_per_load: window.get_issues_per_load(),
         mapping_text: window.get_mapping_text().to_string(),
     }
 }

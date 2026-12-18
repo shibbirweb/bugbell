@@ -1,6 +1,8 @@
 use std::path::PathBuf;
 
-use crate::config::settings::{OpenClaudeIn, Settings, format_project_mappings, parse_project_mappings};
+use crate::config::settings::{
+    OpenClaudeIn, Settings, clamp_issues_per_load, format_project_mappings, parse_project_mappings,
+};
 use crate::support::errors::AppError;
 
 /// The Settings window's fields as the user typed them. The token is not part of it: it goes to the keychain.
@@ -13,6 +15,7 @@ pub struct SettingsForm {
     pub claude_command: String,
     pub open_claude_in: OpenClaudeIn,
     pub start_at_login: bool,
+    pub issues_per_load: i32,
     pub mapping_text: String,
 }
 
@@ -25,11 +28,13 @@ pub fn form_from_settings(settings: &Settings) -> SettingsForm {
         claude_command: settings.claude_command.clone(),
         open_claude_in: settings.open_claude_in,
         start_at_login: settings.start_at_login,
+        issues_per_load: i32::try_from(settings.issues_per_load).unwrap_or(i32::MAX),
         mapping_text: format_project_mappings(&settings.projects),
     }
 }
 
-/// Checks the form and turns it into settings. A blank Sentry URL means sentry.io; minutes below 1 become 1.
+/// Checks the form and turns it into settings. A blank Sentry URL means sentry.io; minutes below 1 become 1; issues
+/// per load are kept within 5 to 100.
 pub fn settings_from_form(form: &SettingsForm) -> Result<Settings, AppError> {
     let mut sentry_base_url = form.sentry_base_url.trim().trim_end_matches('/').to_string();
     if sentry_base_url.is_empty() {
@@ -60,6 +65,7 @@ pub fn settings_from_form(form: &SettingsForm) -> Result<Settings, AppError> {
         claude_command: claude_command.to_string(),
         open_claude_in: form.open_claude_in,
         start_at_login: form.start_at_login,
+        issues_per_load: clamp_issues_per_load(u32::try_from(form.issues_per_load).unwrap_or(0)),
         projects,
     })
 }

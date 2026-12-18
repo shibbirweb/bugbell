@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -108,6 +108,7 @@ fn ui_context(config_dir: &Path, data_dir: PathBuf) -> Rc<UiContext> {
         tray: RefCell::new(None),
         watch_status: RefCell::new(WatchStatus::default()),
         listed_issues: RefCell::new(Vec::new()),
+        shown_limit: Cell::new(0),
     })
 }
 
