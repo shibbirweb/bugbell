@@ -211,6 +211,7 @@ Keychain entry: service `bugbell`, account `sentry-token`.
 | 7 | #7 | `part-07-packaging.md` | macOS `.app` bundle script, start at login, memory and size measured |
 | 7b | #13 | `part-07b-issue-window.md` | Claude Desktop launch option, Issue window empty state, New / All assigned switch (D37) |
 | 7c | #14 | `part-07c-prompt-templates.md` | Editable and user-defined prompt templates with placeholders, a Templates window, MCP support (D39) |
+| 7e | #16 | `part-07e-list-paging.md` | Issue window lists a page at a time with Show more; "Issues per load" setting, default 10; the background check is unchanged (D42) |
 | 7d | #15 | `part-07d-ui-polish.md` | Polished, professional look for the Settings, Issue and Templates windows and the tray menu, after 7 and 7c are merged (D41) |
 | 8 | #8 | `part-08-release-workflow.md` | Release workflow (D23): automatic version bump, CHANGELOG section as release notes, macOS arm64 and Intel zips; Windows and Linux jobs written but off |
 | 8b | #9 | `part-08b-readme-and-diagram.md` | README with logo header, LICENSE.md, THIRD_PARTY_NOTICES.md, logo SVGs, interactive diagram page and static SVG, Pages workflow (D27) |
@@ -231,6 +232,7 @@ Parallel runs (D21, D27): parts 3 and 4 may run at the same time after part 2, a
 - [x] Part 7 packaging (2026-12-19, merged into `main`)
 - [x] Part 7b Issue window and Claude Desktop (2026-12-19, merged into `main`)
 - [ ] Part 7c prompt templates
+- [ ] Part 7e list paging
 - [ ] Part 7d UI polish
 - [x] Part 8 release workflow (2026-12-18, merged into `main`)
 - [x] Part 8b README, license and diagram (2026-12-18, merged into `main`)
@@ -280,6 +282,7 @@ Parallel runs (D21, D27): parts 3 and 4 may run at the same time after part 2, a
 - D39 (2026-12-19): new part 7c (issue #14), beside part 7: prompt templates. The built-in actions become editable and resettable templates, the user can add their own, placeholders such as {link} and {repo} are filled from the issue, and the safety check is added unless a template turns it off. Templates live in their own `templates.json`, and the MCP `get_prompt` tool accepts template ids. Reason: the user's habit is to paste the Sentry link into Claude Code and let the Sentry MCP fetch it, and they want to set such prompts themselves.
 - D40 (2026-12-19): templates get two placeholders beyond the plan's twelve: `{details}` (the issue header as before, lines with no value left out, the Repository line when mapped) and `{safety}` (where the safety block goes). The built-in bodies are `{details}`, the read-the-issue line, `{safety}` and the task, so they give exactly the prompts from before templates. With the switch on, a body without `{safety}` gets the block first; with it off, the `{safety}` paragraph is removed. `{note}` puts the note in place, otherwise it is added at the end as before. Reason: part 7c found that "safety first" and plain placeholders would change the built-in prompts (the safety block was third, and missing values would print empty lines); the advisor chose this option.
 - D41 (2026-12-19): new part 7d (issue #15): a UI polish pass for the Settings, Issue and Templates windows and the tray menu, run after parts 7 and 7c are merged since both change these windows; behaviour stays the same. Reason: the user found the windows plain and asked for a polished, professional app look.
+- D42 (2026-12-19): new part 7e (issue #16): the Issue window lists issues a page at a time (default 10, then Show more), with an "Issues per load" setting from 5 to 100. Only the list pages; the background check still reads every assigned issue, because `reconcile` needs the whole list to spot new and removed assignments. Runs after 7c and before 7d, since 7c, 7e and 7d all change the Settings and Issue windows. Reason: the user does not want every assigned issue shown at once and chose paging the window list over fetching fewer from Sentry.
 
 ## Handoff
 
@@ -288,7 +291,7 @@ Each part replaces this section when it ends.
 Advisor (2026-12-19, written before compacting the advisor session):
 - Merged into `main` and pushed: parts 1, 2, 3, 4, 5, 6, 7, 7b, 8, 8b, 8c. `main` is at the plan commit after part 7; CI green on `5c24db8` (fmt, clippy, tests, changelog, app build). Landing page live at https://shibbir.me/bugbell/ (GitHub Pages, shibbirweb.github.io redirects there).
 - Running: part 7c (prompt templates, issue #14) in `worktrees/part-7c` on branch `part-7c`; D40 is its decision. Merge it when it reports done with CI green.
-- Next: part 7d (UI polish, issue #15) after 7c is merged, in a new worktree; then part 9 (final check, issue #9) alone, last. The user asked for part 9 after part 7; it now waits for 7c and 7d.
+- Next: part 7e (list paging, issue #16, D42) after 7c is merged, in a new worktree; then part 7d (UI polish, issue #15); then part 9 (final check, issue #9) alone, last. The user asked for part 9 after part 7; it now waits for 7c, 7e and 7d.
 - Standing user instructions: merge finished parts after their checks and CI; push `main` after merges; archive a part's session after its merge only when the user says so; remove merged worktrees; no local Rust builds (CI builds, `gh workflow run CI --ref <branch>` when GitHub has no Apple Silicon runner, never delete or force-push branches); scan for the private names in `private.local.md` before every push.
 - The user is running the CI build of `main` from `/tmp/bugbell-main/Bugbell.app`.
 
