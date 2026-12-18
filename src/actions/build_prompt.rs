@@ -11,7 +11,7 @@ pub fn build_prompt(action: Action, issue: &Issue, repo_path: Option<&Path>, not
     Some(render(&template, issue, repo_path, note))
 }
 
-/// Fills a template from the issue: every placeholder of `placeholder_names` gets its value (a missing value becomes
+/// Fills a template from the issue: every placeholder of `placeholders` gets its value (a missing value becomes
 /// empty), an unknown `{name}` stays as written, and the note goes where `{note}` is or under "Note from me:" at the
 /// end.
 pub fn render(template: &PromptTemplate, issue: &Issue, repo_path: Option<&Path>, note: Option<&str>) -> String {
@@ -26,24 +26,110 @@ pub fn render_for_editing(template: &PromptTemplate, issue: &Issue, repo_path: O
     })
 }
 
-/// The placeholders a template can use, in the order the Templates window lists them.
-pub fn placeholder_names() -> [&'static str; 14] {
+/// One placeholder a template can use and what it means, as the Templates window lists it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Placeholder {
+    pub name: &'static str,
+    pub meaning: &'static str,
+}
+
+/// Every placeholder `render` fills, in the order the Templates window lists them. The one list the variables panel,
+/// the unknown-name warning and the tests read.
+pub fn placeholders() -> [Placeholder; 14] {
     [
-        "link",
-        "short_id",
-        "title",
-        "project",
-        "repo",
-        "culprit",
-        "level",
-        "events",
-        "users",
-        "first_seen",
-        "last_seen",
-        "note",
-        "details",
-        "safety",
+        Placeholder {
+            name: "link",
+            meaning: "Link to the issue in Sentry",
+        },
+        Placeholder {
+            name: "short_id",
+            meaning: "The issue's short id",
+        },
+        Placeholder {
+            name: "title",
+            meaning: "The error message",
+        },
+        Placeholder {
+            name: "project",
+            meaning: "The Sentry project",
+        },
+        Placeholder {
+            name: "repo",
+            meaning: "The local repo folder mapped to the project",
+        },
+        Placeholder {
+            name: "culprit",
+            meaning: "Where in the code the error happened",
+        },
+        Placeholder {
+            name: "level",
+            meaning: "How serious it is: error, warning, ...",
+        },
+        Placeholder {
+            name: "events",
+            meaning: "How many times the error happened",
+        },
+        Placeholder {
+            name: "users",
+            meaning: "How many users it affected",
+        },
+        Placeholder {
+            name: "first_seen",
+            meaning: "When Sentry first saw it",
+        },
+        Placeholder {
+            name: "last_seen",
+            meaning: "When Sentry last saw it",
+        },
+        Placeholder {
+            name: "note",
+            meaning: "Your note from the Issue window; without it the note goes at the end",
+        },
+        Placeholder {
+            name: "details",
+            meaning: "The issue header the built-in prompts start with",
+        },
+        Placeholder {
+            name: "safety",
+            meaning: "Where the safety check goes; without it, first",
+        },
     ]
+}
+
+/// A made-up but realistic issue for the Templates window's preview and variables panel. Generic names only.
+pub fn sample_issue() -> Issue {
+    Issue {
+        id: "4512987301".to_string(),
+        short_id: "WEB-BACKEND-3K".to_string(),
+        title: "TypeError: Cannot read properties of undefined (reading 'total')".to_string(),
+        culprit: Some("app/services/checkout.js in calculateOrderTotal".to_string()),
+        project: "web-backend".to_string(),
+        permalink: "https://acme.sentry.io/issues/4512987301/".to_string(),
+        level: Some("error".to_string()),
+        count: Some(1284),
+        user_count: Some(37),
+        first_seen: Some("2026-12-02T08:14:09Z".to_string()),
+        last_seen: Some("2026-12-18T16:41:55Z".to_string()),
+    }
+}
+
+/// The repo folder the sample issue's project is mapped to.
+pub fn sample_repo_path() -> &'static Path {
+    Path::new("/path/to/web-backend")
+}
+
+/// The note the variables panel shows for `{note}`.
+pub fn sample_note() -> &'static str {
+    "Look at the retry code first."
+}
+
+/// What a placeholder becomes for the sample issue, with the safety check on and the sample note; `None` for a name
+/// that is not a placeholder.
+pub fn sample_value(name: &str) -> Option<String> {
+    if name == "note" {
+        return Some(sample_note().to_string());
+    }
+    placeholder_value(name, &sample_issue(), Some(sample_repo_path()), true)
 }
 
 /// Every `{name}` in the body that is not a known placeholder, once each, in order of first use. Braces around
@@ -56,7 +142,7 @@ pub fn unknown_placeholders(body: &str) -> Vec<String> {
             .all(|character| character.is_ascii_alphanumeric() || character == '_');
         if !name.is_empty()
             && is_placeholder_like
-            && !placeholder_names().contains(&name)
+            && !placeholders().iter().any(|placeholder| placeholder.name == name)
             && !unknown_names.iter().any(|unknown_name| unknown_name == name)
         {
             unknown_names.push(name.to_string());

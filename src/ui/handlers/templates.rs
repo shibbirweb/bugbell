@@ -1,13 +1,23 @@
 use slint::{ComponentHandle, ModelRc, SharedString, StandardListViewItem, VecModel};
 
-use crate::actions::template_form::{placeholder_warning, preview_template};
+use crate::actions::template_form::{placeholder_warning, preview_template, variable_rows};
 use crate::config::templates::{PromptTemplate, Templates};
 use crate::support::errors::AppError;
 use crate::ui::handlers;
-use crate::ui::{UiContext, with_context};
+use crate::ui::{UiContext, VariableRow, with_context};
 
 pub fn wire(context: &UiContext) {
     let window = &context.templates_window;
+    let rows: Vec<VariableRow> = variable_rows()
+        .into_iter()
+        .map(|row| VariableRow {
+            placeholder: row.placeholder.into(),
+            meaning: row.meaning.into(),
+            sample_value: row.sample_value.into(),
+        })
+        .collect();
+    window.set_variables(ModelRc::new(VecModel::from(rows)));
+    window.on_copy_variable(|row_index| with_context(|context| copy_variable(context, row_index)));
     window.on_template_selected(|template_index| with_context(|context| show_template(context, template_index)));
     window.on_form_edited(|| with_context(refresh_preview));
     window.on_add_template(|| with_context(add_template));
@@ -155,6 +165,22 @@ fn change_templates(
             window.set_status_text(done_text.into());
         }
         Err(error) => window.set_status_text(error.to_string().into()),
+    }
+}
+
+/// Puts one placeholder on the clipboard, ready to paste into the prompt text.
+fn copy_variable(context: &UiContext, row_index: i32) {
+    let window = &context.templates_window;
+    let Some(row) = usize::try_from(row_index)
+        .ok()
+        .and_then(|row_position| variable_rows().into_iter().nth(row_position))
+    else {
+        return;
+    };
+    let copied = arboard::Clipboard::new().and_then(|mut clipboard| clipboard.set_text(row.placeholder.clone()));
+    match copied {
+        Ok(()) => window.set_status_text(format!("Copied {}", row.placeholder).into()),
+        Err(error) => window.set_status_text(format!("Cannot copy {}: {error}", row.placeholder).into()),
     }
 }
 

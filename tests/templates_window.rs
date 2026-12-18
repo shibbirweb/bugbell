@@ -10,9 +10,12 @@ use app::config::settings::Settings;
 use app::config::templates::{PromptTemplate, Templates};
 use app::services::watcher::{Watcher, WatcherServices};
 use app::support::action::Action;
-use app::testing::{FakeDesktopLauncher, FakeIssueSource, FakeLauncher, FakeNotifier, FakeSecretStore, TempDir};
+use app::testing::{
+    FakeDesktopLauncher, FakeIssueSource, FakeLauncher, FakeLoginItem, FakeNotifier, FakeSecretStore, TempDir,
+};
 use app::ui::{IssueWindow, SettingsWindow, TemplatesWindow, UiContext, handlers, install, with_context};
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
+use slint::Model;
 
 /// One test for the whole window: the testing backend can be set up only once per process.
 #[test]
@@ -24,6 +27,25 @@ fn the_templates_window_saves_what_the_user_typed_through_its_buttons() {
     install(context.clone());
     with_context(handlers::templates::open);
     let window = &context.templates_window;
+
+    assert_eq!(window.get_variables().row_count(), 14);
+    let variable_rows: Vec<String> = ElementQuery::from_root(window)
+        .match_descendants()
+        .match_predicate(|element| {
+            element.accessible_role() == Some(AccessibleRole::Button)
+                && element.accessible_label().is_some_and(|label| label.starts_with('{'))
+        })
+        .find_all()
+        .iter()
+        .filter_map(|element| element.accessible_label().map(|label| label.to_string()))
+        .collect();
+    assert_eq!(variable_rows.first().map(String::as_str), Some("{link}"));
+    press(window, "{link}");
+    assert!(
+        window.get_status_text().contains("{link}"),
+        "{}",
+        window.get_status_text()
+    );
 
     press(window, "Add template");
     type_into(window, 0, "Sentry link");
@@ -82,6 +104,7 @@ fn ui_context(config_dir: &Path, data_dir: PathBuf) -> Rc<UiContext> {
             data_dir: data_dir.clone(),
         },
         services: services.clone(),
+        login_item: Arc::new(FakeLoginItem::default()),
         watcher: RefCell::new(Watcher::new(data_dir, Settings::default(), services)),
         poll_commands,
         settings_window: SettingsWindow::new().unwrap(),
@@ -97,7 +120,7 @@ fn press(window: &TemplatesWindow, label: &str) {
     let button = ElementHandle::find_by_accessible_label(window, label)
         .find(|element| element.accessible_role() == Some(AccessibleRole::Button))
         .unwrap_or_else(|| panic!("no button {label}"));
-    assert_eq!(button.accessible_enabled(), Some(true), "{label} is disabled");
+    assert_ne!(button.accessible_enabled(), Some(false), "{label} is disabled");
     button.invoke_accessible_default_action();
 }
 

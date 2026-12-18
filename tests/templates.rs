@@ -2,9 +2,10 @@ use std::fs;
 use std::path::Path;
 
 use app::actions::build_prompt::{
-    action_instructions, placeholder_names, render, render_for_editing, safety_rules, unknown_placeholders,
+    action_instructions, placeholders, render, render_for_editing, safety_rules, sample_issue, sample_note,
+    sample_repo_path, sample_value, unknown_placeholders,
 };
-use app::actions::template_form::{placeholder_warning, preview_issue, preview_template};
+use app::actions::template_form::{placeholder_warning, preview_template, variable_rows};
 use app::config::templates::{PromptTemplate, Templates};
 use app::models::issue::Issue;
 use app::support::action::Action;
@@ -79,7 +80,12 @@ fn unknown_placeholders_stay_as_written_and_are_listed_once() {
         "Not a placeholder, sent as written: {ticket}, {Link}"
     );
     assert_eq!(placeholder_warning("{link} {note} {safety} {details}"), "");
-    assert!(unknown_placeholders(&placeholder_names().map(|name| format!("{{{name}}}")).join(" ")).is_empty());
+    let every_placeholder = placeholders()
+        .iter()
+        .map(|placeholder| format!("{{{}}}", placeholder.name))
+        .collect::<Vec<String>>()
+        .join(" ");
+    assert!(unknown_placeholders(&every_placeholder).is_empty());
 }
 
 #[test]
@@ -364,9 +370,9 @@ fn the_preview_uses_a_sample_issue_and_a_sample_repo_folder() {
     assert_eq!(
         preview,
         format!(
-            "{} {} /path/to/repo {{note}}",
-            preview_issue().permalink,
-            preview_issue().short_id
+            "{} {} /path/to/web-backend {{note}}",
+            sample_issue().permalink,
+            sample_issue().short_id
         )
     );
     assert!(preview_template("{link}", true).starts_with("Safety:\n"));
@@ -375,12 +381,56 @@ fn the_preview_uses_a_sample_issue_and_a_sample_repo_folder() {
 #[test]
 fn rendered_prompts_use_no_em_dash() {
     for template in Templates::default().templates {
-        let prompt = render(
-            &template,
-            &preview_issue(),
-            Some(Path::new("/path/to/repo")),
-            Some("note"),
-        );
+        let prompt = render(&template, &sample_issue(), Some(sample_repo_path()), Some("note"));
         assert!(!prompt.contains('\u{2014}'), "{}", template.id);
     }
+}
+
+#[test]
+fn every_placeholder_render_knows_has_a_row_with_its_sample_value() {
+    let rows = variable_rows();
+    let names: Vec<&str> = placeholders().iter().map(|placeholder| placeholder.name).collect();
+
+    assert_eq!(rows.len(), names.len());
+    for (row, name) in rows.iter().zip(&names) {
+        assert_eq!(row.placeholder, format!("{{{name}}}"));
+        assert!(!row.meaning.is_empty(), "{name}");
+        assert!(!row.sample_value.is_empty(), "{name}");
+        assert!(!row.sample_value.contains('\n'), "{name}");
+        let template = PromptTemplate {
+            body: format!("{{{name}}}"),
+            include_safety_check: true,
+            ..PromptTemplate::default()
+        };
+        let rendered = render(
+            &template,
+            &sample_issue(),
+            Some(sample_repo_path()),
+            Some(sample_note()),
+        );
+        assert!(
+            !rendered.contains(&format!("{{{name}}}")),
+            "render leaves {{{name}}} as written"
+        );
+        assert!(rendered.ends_with(&sample_value(name).unwrap()), "{name}");
+    }
+    assert_eq!(sample_value("ticket"), None);
+    assert!(unknown_placeholders("{ticket}").contains(&"ticket".to_string()));
+}
+
+#[test]
+fn the_sample_issue_is_generic_and_fully_filled() {
+    let issue = sample_issue();
+
+    assert_eq!(issue.project, "web-backend");
+    assert!(issue.permalink.starts_with("https://acme.sentry.io/"));
+    for value in [&issue.culprit, &issue.level, &issue.first_seen, &issue.last_seen] {
+        assert!(value.as_deref().is_some_and(|text| !text.is_empty()));
+    }
+    assert!(issue.count.is_some() && issue.user_count.is_some());
+    let events_row = variable_rows()
+        .into_iter()
+        .find(|row| row.placeholder == "{events}")
+        .unwrap();
+    assert_eq!(events_row.sample_value, "1284");
 }

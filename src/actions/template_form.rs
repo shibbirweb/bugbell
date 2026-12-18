@@ -1,18 +1,42 @@
-use std::path::Path;
-
-use crate::actions::build_prompt::{render_for_editing, unknown_placeholders};
+use crate::actions::build_prompt::{
+    placeholders, render_for_editing, sample_issue, sample_repo_path, sample_value, unknown_placeholders,
+};
 use crate::config::templates::PromptTemplate;
-use crate::models::issue::Issue;
 
-/// What the Templates window shows for the text being edited: the prompt it gives for a made-up issue, mapped to
-/// `/path/to/repo`, with `{note}` left where a note will go.
+/// One row of the Templates window's variables panel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VariableRow {
+    pub placeholder: String,
+    pub meaning: String,
+    pub sample_value: String,
+}
+
+/// What the Templates window shows for the text being edited: the prompt it gives for the sample issue, mapped to
+/// the sample repo folder, with `{note}` left where a note will go.
 pub fn preview_template(body: &str, include_safety_check: bool) -> String {
     let template = PromptTemplate {
         body: body.to_string(),
         include_safety_check,
         ..PromptTemplate::default()
     };
-    render_for_editing(&template, &preview_issue(), Some(Path::new("/path/to/repo")))
+    render_for_editing(&template, &sample_issue(), Some(sample_repo_path()))
+}
+
+/// One row per placeholder: `{name}`, its meaning, and its value for the sample issue on one line (the window cuts
+/// long values).
+pub fn variable_rows() -> Vec<VariableRow> {
+    placeholders()
+        .iter()
+        .map(|placeholder| VariableRow {
+            placeholder: format!("{{{}}}", placeholder.name),
+            meaning: placeholder.meaning.to_string(),
+            sample_value: sample_value(placeholder.name)
+                .unwrap_or_default()
+                .split_whitespace()
+                .collect::<Vec<&str>>()
+                .join(" "),
+        })
+        .collect()
 }
 
 /// The warning under the template text when it uses names that are not placeholders; empty when there are none.
@@ -27,21 +51,4 @@ pub fn placeholder_warning(body: &str) -> String {
         .collect::<Vec<String>>()
         .join(", ");
     format!("Not a placeholder, sent as written: {name_list}")
-}
-
-/// A made-up issue for the preview, with every field filled.
-pub fn preview_issue() -> Issue {
-    Issue {
-        id: "1234567890".to_string(),
-        short_id: "WEB-1A".to_string(),
-        title: "TypeError: Cannot read properties of undefined (reading 'id')".to_string(),
-        culprit: Some("app/handlers/orders".to_string()),
-        project: "web-backend".to_string(),
-        permalink: "https://acme.sentry.io/issues/1234567890/".to_string(),
-        level: Some("error".to_string()),
-        count: Some(42),
-        user_count: Some(7),
-        first_seen: Some("2026-01-01T09:00:00Z".to_string()),
-        last_seen: Some("2026-01-02T17:30:00Z".to_string()),
-    }
 }

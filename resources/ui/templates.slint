@@ -1,9 +1,15 @@
-import { Button, CheckBox, HorizontalBox, LineEdit, StandardListView, TextEdit, VerticalBox } from "std-widgets.slint";
+import { Button, CheckBox, HorizontalBox, LineEdit, ListView, Palette, StandardListView, TextEdit, VerticalBox } from "std-widgets.slint";
+
+export struct VariableRow {
+    placeholder: string,
+    meaning: string,
+    sample-value: string,
+}
 
 export component TemplatesWindow inherits Window {
     title: "Bugbell: prompt templates";
     preferred-width: 920px;
-    preferred-height: 680px;
+    preferred-height: 800px;
 
     in property <[StandardListViewItem]> templates;
     in-out property <int> selected-template: -1;
@@ -15,10 +21,12 @@ export component TemplatesWindow inherits Window {
     in-out property <bool> include-safety-check: true;
     in property <string> warning-text;
     in property <string> preview-text;
+    in property <[VariableRow]> variables;
     in property <string> status-text;
 
     callback template-selected(int);
     callback form-edited();
+    callback copy-variable(int);
     callback add-template();
     callback save();
     callback reset-to-default();
@@ -91,9 +99,54 @@ export component TemplatesWindow inherits Window {
             }
 
             Text {
-                text: "Placeholders: {link} Sentry link, {short_id}, {title}, {project}, {repo} mapped folder, {culprit}, {level}, {events}, {users}, {first_seen}, {last_seen}, {note} your note (else added at the end), {details} the issue header, {safety} the safety check.";
-                wrap: word-wrap;
-                font-size: 11px;
+                text: "Variables (click one to copy it)";
+            }
+
+            ListView {
+                height: 180px;
+                for row[row-index] in root.variables: Rectangle {
+                    height: 24px;
+                    background: row-touch.has-hover ? Palette.alternate-background : transparent;
+                    accessible-role: button;
+                    accessible-label: row.placeholder;
+                    accessible-description: row.meaning;
+                    accessible-action-default => {
+                        root.copy-variable(row-index);
+                    }
+                    row-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.copy-variable(row-index);
+                        }
+                    }
+
+                    HorizontalLayout {
+                        padding-left: 4px;
+                        padding-right: 4px;
+                        spacing: 12px;
+                        Text {
+                            text: row.placeholder;
+                            width: 100px;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+
+                        Text {
+                            text: row.meaning;
+                            width: 300px;
+                            overflow: elide;
+                            vertical-alignment: center;
+                        }
+
+                        Text {
+                            text: row.sample-value;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                            vertical-alignment: center;
+                            color: Palette.foreground.transparentize(0.35);
+                        }
+                    }
+                }
             }
 
             Text {

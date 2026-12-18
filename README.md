@@ -82,7 +82,9 @@ window's Action list, built-ins first, and works with Start in terminal, Open in
 and Ignore stay buttons.
 
 A template is plain text with placeholders that Bugbell fills from the issue. A value Sentry did not send is left
-empty, and a name in braces that is not a placeholder is sent as written (the editor lists it under the text).
+empty, and a name in braces that is not a placeholder is sent as written (the editor lists it under the text). The
+editor's variables panel lists every placeholder with what it means and its value for a sample issue; click one to
+copy it. Below it, the preview shows the whole prompt for that sample issue.
 
 | Placeholder | Filled with |
 |---|---|
