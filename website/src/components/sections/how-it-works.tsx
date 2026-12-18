@@ -1,12 +1,12 @@
 "use client";
 
-import { ArrowRight, Bell, ListChecks, SquareTerminal, UserRound } from "lucide-react";
+import { Bell, ListChecks, SquareTerminal, UserRound } from "lucide-react";
 import { motion, useInView, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 
 import { AnimatedBeam } from "@/components/magicui/animated-beam";
 import { SectionHeading } from "@/components/section-heading";
-import { assetPath, site } from "@/lib/site";
+import { assetPath } from "@/lib/site";
 import { cn } from "@/lib/utils";
 
 const steps = [
@@ -132,15 +132,6 @@ export function HowItWorks() {
           })}
         </ol>
 
-        <p className="mt-10 text-center">
-          <a
-            href={assetPath(site.diagramPath)}
-            className="inline-flex items-center gap-1.5 font-medium text-bell-deep underline-offset-4 hover:underline"
-          >
-            Open the interactive diagram
-            <ArrowRight className="size-4" />
-          </a>
-        </p>
       </div>
     </section>
   );

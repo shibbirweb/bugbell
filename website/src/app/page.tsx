@@ -1,4 +1,5 @@
 import { ActionsList } from "@/components/sections/actions-list";
+import { Architecture } from "@/components/sections/architecture";
 import { Hero } from "@/components/sections/hero";
 import { HowItWorks } from "@/components/sections/how-it-works";
 import { Install } from "@/components/sections/install";
@@ -15,6 +16,7 @@ export default function HomePage() {
       <main>
         <Hero />
         <HowItWorks />
+        <Architecture />
         <MenuBar />
         <ActionsList />
         <McpMode />

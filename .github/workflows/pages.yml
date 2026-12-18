@@ -46,8 +46,8 @@ jobs:
       - name: Build
         run: bun run build
 
-      - name: Check the diagram is in the export
-        run: test -f out/diagram/index.html
+      - name: Check the page is in the export
+        run: test -f out/index.html
 
       - uses: actions/configure-pages@v6
 

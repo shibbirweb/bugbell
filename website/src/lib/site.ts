@@ -5,7 +5,6 @@ export const site = {
   latestReleaseUrl: "https://github.com/shibbirweb/bugbell/releases/latest",
   licenseUrl: "https://github.com/shibbirweb/bugbell/blob/main/LICENSE.md",
   slintUrl: "https://slint.dev",
-  diagramPath: "/diagram/",
 };
 
 export function assetPath(path: string): string {
