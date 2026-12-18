@@ -3,6 +3,7 @@ use std::process::ExitCode;
 fn main() -> ExitCode {
     match std::env::args().nth(1).as_deref() {
         None => run_tray_app(),
+        Some("mcp") => app::console::mcp::run(),
         Some(command) => {
             eprintln!("bugbell: unknown command `{command}`");
             ExitCode::from(2)

@@ -16,7 +16,7 @@ use crate::actions::take_issue_action::find_repo_path;
 use crate::config::paths::AppPaths;
 use crate::config::settings::Settings;
 use crate::models::issue::{AppState, Issue, IssueRecord, IssueStatus};
-use crate::services::keychain::SecretStore;
+use crate::services::keychain::{Keychain, SecretStore};
 use crate::services::notifier::Notifier;
 use crate::services::sentry::{IssueSource, SentryClient};
 use crate::services::terminal::Launcher;
@@ -62,7 +62,7 @@ fn serve_stdio() -> Result<(), String> {
         paths.config_dir,
         paths.data_dir,
         Arc::new(SentryClient::new()),
-        Arc::new(KeychainTokenReader),
+        Arc::new(Keychain::new()),
     );
     let (stdin, stdout) = rmcp::transport::stdio();
     serve(BugbellServer::new(tools), stdin, stdout)
@@ -365,25 +365,6 @@ impl Notifier for NewIssueCollector {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .extend_from_slice(issues);
         Ok(())
-    }
-}
-
-// Temporary: replaced by services::keychain::Keychain when part 5 merges.
-/// Reads the Sentry token from the system keychain. A keychain failure reads as no token; this process never writes it.
-struct KeychainTokenReader;
-
-impl SecretStore for KeychainTokenReader {
-    fn get_token(&self) -> Result<Option<String>, AppError> {
-        let token = keyring::Entry::new("bugbell", "sentry-token").and_then(|entry| entry.get_password());
-        Ok(token.ok())
-    }
-
-    fn set_token(&self, _token: &str) -> Result<(), AppError> {
-        Err(AppError::NotSetUp)
-    }
-
-    fn delete_token(&self) -> Result<(), AppError> {
-        Err(AppError::NotSetUp)
     }
 }
 

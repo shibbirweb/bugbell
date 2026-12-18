@@ -375,7 +375,6 @@ fn the_server_answers_initialize_and_lists_the_five_tools_with_only_json_rpc_on_
 }
 
 #[test]
-#[ignore = "needs the mcp dispatch in src/main.rs, which is added when parts 5 and 6 are merged"]
 fn the_binary_in_mcp_mode_writes_only_json_rpc_to_stdout() {
     let home = TempDir::new("mcp-binary-home");
     let mut child = Command::new(env!("CARGO_BIN_EXE_bugbell"))
