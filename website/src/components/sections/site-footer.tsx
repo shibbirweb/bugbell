@@ -14,6 +14,9 @@ export function SiteFooter() {
           <a href={site.licenseUrl} className="hover:text-foreground">
             MIT license
           </a>
+          <a href={assetPath(site.diagramPath)} className="hover:text-foreground">
+            Interactive diagram
+          </a>
           <a href={site.slintUrl} className="hover:text-foreground">
             Made with Slint
           </a>
