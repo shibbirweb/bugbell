@@ -18,6 +18,7 @@ fn filled_form() -> SettingsForm {
         claude_command: " claude ".to_string(),
         open_claude_in: OpenClaudeIn::ClaudeDesktop,
         start_at_login: true,
+        issues_per_load: 25,
         mapping_text: "web-backend = /path/to/repo\n\n# a comment\napi = /path/to/api".to_string(),
     }
 }
@@ -36,6 +37,7 @@ fn a_filled_form_becomes_trimmed_settings() {
             claude_command: "claude".to_string(),
             open_claude_in: OpenClaudeIn::ClaudeDesktop,
             start_at_login: true,
+            issues_per_load: 25,
             projects: vec![
                 ProjectMapping {
                     sentry_project: "web-backend".to_string(),
@@ -74,6 +76,32 @@ fn a_blank_sentry_url_means_sentry_io_and_minutes_are_at_least_one() {
     assert_eq!(settings.sentry_base_url, "https://sentry.io");
     assert_eq!(settings.poll_minutes, 1);
     assert_eq!(settings.snooze_minutes, 1);
+}
+
+#[test]
+fn issues_per_load_from_the_form_is_kept_within_5_to_100() {
+    let issues_per_load_for = |typed_value: i32| {
+        let form = SettingsForm {
+            issues_per_load: typed_value,
+            ..filled_form()
+        };
+        settings_from_form(&form).unwrap().issues_per_load
+    };
+
+    assert_eq!(issues_per_load_for(-3), 5);
+    assert_eq!(issues_per_load_for(4), 5);
+    assert_eq!(issues_per_load_for(5), 5);
+    assert_eq!(issues_per_load_for(40), 40);
+    assert_eq!(issues_per_load_for(100), 100);
+    assert_eq!(issues_per_load_for(1000), 100);
+}
+
+#[test]
+fn a_new_form_lists_ten_issues_per_load() {
+    let form = form_from_settings(&Settings::default());
+
+    assert_eq!(form.issues_per_load, 10);
+    assert_eq!(settings_from_form(&form).unwrap().issues_per_load, 10);
 }
 
 #[test]

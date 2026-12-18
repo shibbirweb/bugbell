@@ -45,6 +45,8 @@ to play it step by step.</p>
 On the very first check Bugbell only records the issues already assigned to you, without notifying, so you do not get
 a burst of alerts for old work. They are still within reach: the Issue window has a **New** and an **All assigned**
 view, and All assigned lists every issue assigned to you, newest first with its status, so you can act on any of them.
+Both views list a page at a time (the **Issues per load** setting, 10 by default), with a **Show more** button under the
+list that says how many are left. Only the list pages: every check still reads all your assigned issues from Sentry.
 
 ## Actions
 
@@ -172,6 +174,7 @@ Bugbell opens Settings on first launch. Later, choose **Settings** from the menu
 | Token | Your personal token; shows "saved" once stored, with a button to remove it |
 | Poll minutes | How often to check Sentry (default 5) |
 | Snooze minutes | How long **Later** hides an issue (default 30) |
+| Issues per load | How many issues the Issue window lists before **Show more**, 5 to 100 (default 10) |
 | Claude command | The command that starts Claude Code (default `claude`) |
 | Open Claude in | **Terminal** (default) or **Claude Desktop**: the main button in the Issue window. Claude Desktop shows the prompt for you to send and asks you to confirm the folder |
 | Start at login | Start Bugbell when you log in |

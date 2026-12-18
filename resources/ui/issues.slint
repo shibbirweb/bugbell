@@ -8,6 +8,7 @@ export component IssueWindow inherits Window {
     in property <[StandardListViewItem]> issues;
     in-out property <int> selected-issue: -1;
     in-out property <bool> show-all;
+    in property <string> show-more-text;
     in property <bool> is-empty;
     in property <string> empty-text;
     in property <bool> has-selection;
@@ -21,6 +22,7 @@ export component IssueWindow inherits Window {
     in property <string> status-text;
 
     callback view-changed();
+    callback show-more();
     callback issue-selected(int);
     callback action-selected(int);
     callback start-in-terminal();
@@ -63,6 +65,13 @@ export component IssueWindow inherits Window {
                 current-item <=> root.selected-issue;
                 current-item-changed(issue-index) => {
                     root.issue-selected(issue-index);
+                }
+            }
+
+            if root.show-more-text != "": Button {
+                text: root.show-more-text;
+                clicked => {
+                    root.show-more();
                 }
             }
         }

@@ -15,6 +15,7 @@ export component SettingsWindow inherits Window {
     in property <[string]> open-claude-in-labels;
     in-out property <int> open-claude-in-index;
     in-out property <bool> start-at-login;
+    in-out property <int> issues-per-load: 10;
     in-out property <string> mapping-text;
     in property <string> status-text;
     in property <bool> is-testing;
@@ -99,6 +100,19 @@ export component SettingsWindow inherits Window {
                     minimum: 1;
                     maximum: 10080;
                     value <=> root.snooze-minutes;
+                }
+            }
+
+            Row {
+                Text {
+                    text: "Issues per load";
+                    vertical-alignment: center;
+                }
+
+                SpinBox {
+                    minimum: 5;
+                    maximum: 100;
+                    value <=> root.issues-per-load;
                 }
             }
 
