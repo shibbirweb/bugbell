@@ -109,7 +109,7 @@ fn ui_context(config_dir: &Path, data_dir: PathBuf) -> Rc<UiContext> {
 fn press(window: &TemplatesWindow, label: &str) {
     let button = ElementHandle::find_by_accessible_label(window, label)
         .find(|element| element.accessible_role() == Some(AccessibleRole::Button))
-        .unwrap_or_else(|| panic!("no button {label}"));
+        .unwrap_or_else(|| panic!("no button {label} among {:?}", accessible_elements(window)));
     assert_ne!(button.accessible_enabled(), Some(false), "{label} is disabled");
     button.invoke_accessible_default_action();
 }
@@ -137,6 +137,26 @@ fn select_row(window: &TemplatesWindow, row_text: &str) {
 
 fn listed_rows(window: &TemplatesWindow) -> Vec<String> {
     window.get_templates().iter().map(|row| row.text.to_string()).collect()
+}
+
+/// Every element with an accessible role, as (role, label), for a failure message.
+fn accessible_elements(window: &TemplatesWindow) -> Vec<(Option<AccessibleRole>, Option<String>)> {
+    ElementQuery::from_root(window)
+        .match_descendants()
+        .find_all()
+        .iter()
+        .filter(|element| {
+            element
+                .accessible_role()
+                .is_some_and(|role| role != AccessibleRole::None)
+        })
+        .map(|element| {
+            (
+                element.accessible_role(),
+                element.accessible_label().map(|label| label.to_string()),
+            )
+        })
+        .collect()
 }
 
 fn saved_template(config_dir: &Path, template_id: &str) -> PromptTemplate {
