@@ -24,6 +24,13 @@ resolves, assigns or edits anything there, and none opens a terminal. The work h
 
 With the server added as `bugbell`, the tools appear as `mcp__bugbell__<tool>`.
 
+Templates are text with placeholders that Bugbell fills from the issue: `{link}`, `{short_id}`, `{title}`,
+`{project}`, `{repo}`, `{culprit}`, `{level}`, `{events}`, `{users}`, `{first_seen}`, `{last_seen}` and `{note}`.
+Two more shape the prompt:
+
+- `{details}`: the issue header the built-ins start with, leaving out lines Sentry sent no value for.
+- `{safety}`: where the safety check goes. Without it, a template that includes the safety check gets it first.
+
 ## Steps
 
 1. When the user asks about new or assigned Sentry issues, call `check_now`, then `list_issues` for the full pending
