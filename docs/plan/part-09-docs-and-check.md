@@ -19,7 +19,7 @@ The app's README and a final end-to-end check of everything, recorded in `checks
 1. Finish `README.md` (part 8b wrote it): fill the `<!-- part 9 -->` markers, put the exact release file names from `release.yml` in Install, replace the menu bar placeholder with a real screenshot of the tray and Issue window if part 5 or 7 took one, and make Building and Releasing match what parts 7 and 8 wrote. Re-check `THIRD_PARTY_NOTICES.md` against the final `Cargo.lock`. Bring `AGENTS.md` up to date with the final layout, commands and rules (`CLAUDE.md` stays only `@AGENTS.md`).
 2. Confirm the interactive diagram is live on GitHub Pages (if the user enabled it in part 8b) and that it still matches the finished app; adjust `site/index.html` and `resources/readme/architecture.svg` together if not, and re-run the diagram validator.
 3. Push the branch and read GitHub Actions (D22): `cargo fmt --check`, clippy and tests must be green there; no local cargo build. Record each as a row in `checks.md`.
-4. With the user, run these end-to-end checks on the bundled app and record each as a row:
+4. Yourself (D44), run these end-to-end checks on the bundled app and record each as a row:
    - first launch opens Settings; token saved to keychain (check with `security find-generic-password -s bugbell` without `-w`, so the value is not printed);
    - Test connection shows the assigned issue count;
    - first poll baselines without notifying;

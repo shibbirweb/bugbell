@@ -24,7 +24,7 @@ The Issue window lists issues a page at a time instead of all at once: the first
 3. Issue window: keep a shown count per view, starting at the setting. `reload` shows the first `shown` issues of the view; under the list, a "Show more (N left)" button adds one more page and hides itself when nothing is left. Switching view or reopening the window resets the count; reloading after an action keeps it, and the selected issue stays selected when it is still shown.
 4. Keep the row index mapping in `listed_issue` right for the shown slice (selection, actions, Later, Ignore).
 5. Tests: settings default and clamping, an older `settings.json` without the field, and the paging helper (first page, next page, last page shorter, empty list). Put the paging arithmetic in a small pure function so it is testable without Slint.
-6. Commit as `feat:[#16] <summary>`, push, and get CI green (no local builds, D33).
+6. Commit as `feat:[#16] <summary>`, push, and get CI green (no local builds, D33). Run the Done when check on the CI-built app yourself (D44).
 
 ## Done when
 

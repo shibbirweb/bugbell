@@ -26,11 +26,11 @@ Make the Settings, Issue and Templates windows look like a polished, professiona
 5. Templates window: the same sidebar pattern, an editor with a monospace body, placeholders as clickable chips that insert themselves, and the preview in a framed panel.
 6. Tray menu: an app-like order and labels (status line, Review issues, Check now, Pause, Prompt templates, Settings, Quit), with the issue count shown.
 7. Consistent window sizes and minimum sizes, keyboard focus order, Return for the primary action and Escape to close.
-8. Commit as `feat:[#15] <summary>`, push, and get CI green (no local builds, D33). With the user, review every window in light and dark mode on the CI-built app, take screenshots for the README (part 9 uses them), and record results as facts F7d01 onward.
+8. Commit as `feat:[#15] <summary>`, push, and get CI green (no local builds, D33). Yourself (D44), review every window in light and dark mode on the CI-built app, take screenshots for the README (part 9 uses them), and record results as facts F7d01 onward.
 
 ## Done when
 
-- CI is green, and the user approved the look of all three windows and the tray menu in light and dark mode.
+- CI is green, and the user approved the look of all three windows from your screenshots and the tray menu in light and dark mode.
 - Behaviour is unchanged: existing tests pass without edits to their expectations.
 - Screenshots for the README are saved in `resources/readme/`.
 

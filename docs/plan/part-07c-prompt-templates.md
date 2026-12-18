@@ -33,7 +33,7 @@ Let the user define the prompt Bugbell sends (D39): the five built-in actions be
    Check this Sentry issue with the Sentry MCP, find the root cause in this repo, and tell me before you change anything.
    ```
 
-8. Commit as `feat:[#14] <summary>` on `part-7c`, push, and get CI green (no local builds, D33). With the user, on the CI-built app: create that sample template, pick it for an issue, check the prompt shows the link and the safety check, open it in the terminal or Claude Desktop, then reset a built-in. Record results as facts F7c01 onward.
+8. Commit as `feat:[#14] <summary>` on `part-7c`, push, and get CI green (no local builds, D33). Yourself, on the CI-built app (D44): create that sample template, pick it for an issue, check the prompt shows the link and the safety check, open it in the terminal or Claude Desktop, then reset a built-in. Record results as facts F7c01 onward.
 
 ## Done when
 
