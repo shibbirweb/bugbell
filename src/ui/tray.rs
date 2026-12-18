@@ -13,6 +13,7 @@ const MENU_REVIEW: &str = "review";
 const MENU_CHECK_NOW: &str = "check-now";
 const MENU_PAUSE: &str = "pause";
 const MENU_SETTINGS: &str = "settings";
+const MENU_TEMPLATES: &str = "templates";
 const MENU_QUIT: &str = "quit";
 
 /// The menu bar icon and the menu items whose text or state follows the watch status.
@@ -30,6 +31,7 @@ impl Tray {
         let check_now_item = MenuItem::with_id(MENU_CHECK_NOW, "Check now", true, None);
         let pause_item = MenuItem::with_id(MENU_PAUSE, "Pause", true, None);
         let settings_item = MenuItem::with_id(MENU_SETTINGS, "Settings", true, None);
+        let templates_item = MenuItem::with_id(MENU_TEMPLATES, "Prompt templates...", true, None);
         let quit_item = MenuItem::with_id(MENU_QUIT, "Quit Bugbell", true, None);
         let menu = Menu::new();
         menu.append_items(&[
@@ -40,6 +42,7 @@ impl Tray {
             &pause_item,
             &PredefinedMenuItem::separator(),
             &settings_item,
+            &templates_item,
             &quit_item,
         ])
         .map_err(|error| error.to_string())?;
@@ -84,6 +87,7 @@ fn handle_menu(menu_id: &str) {
         MENU_CHECK_NOW => context.send_poll_command(PollCommand::CheckNow),
         MENU_PAUSE => context.toggle_pause(),
         MENU_SETTINGS => handlers::settings::open(context),
+        MENU_TEMPLATES => handlers::templates::open(context),
         MENU_QUIT => {
             let _ = slint::quit_event_loop();
         }

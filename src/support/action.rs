@@ -38,4 +38,16 @@ impl Action {
     pub fn is_launch(self) -> bool {
         !matches!(self, Action::Later | Action::Ignore)
     }
+
+    /// The id of the built-in prompt template for a launch action; Later and Ignore have no template.
+    pub fn template_id(self) -> Option<&'static str> {
+        match self {
+            Action::VerifyReal => Some("verify"),
+            Action::ReproduceLocally => Some("reproduce"),
+            Action::InvestigatePlan => Some("plan"),
+            Action::Fix => Some("fix"),
+            Action::OpenSession => Some("open"),
+            Action::Later | Action::Ignore => None,
+        }
+    }
 }

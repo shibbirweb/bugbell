@@ -15,6 +15,7 @@ use crate::actions::build_prompt::append_note;
 use crate::actions::take_issue_action::find_repo_path;
 use crate::config::paths::AppPaths;
 use crate::config::settings::Settings;
+use crate::config::templates::{PromptTemplate, Templates};
 use crate::models::issue::{AppState, Issue, IssueRecord, IssueStatus};
 use crate::services::claude_desktop::DesktopLauncher;
 use crate::services::keychain::{Keychain, SecretStore};
@@ -79,17 +80,6 @@ pub enum IssueFilter {
     All,
 }
 
-/// The actions `get_prompt` builds a prompt for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum PromptAction {
-    Verify,
-    Reproduce,
-    Plan,
-    Fix,
-    Open,
-}
-
 /// The statuses `set_status` can give an issue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
@@ -109,6 +99,15 @@ pub struct IssueSummary {
     pub status: IssueStatus,
     pub repo_path: String,
     pub permalink: String,
+}
+
+/// One prompt template as `list_templates` returns it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TemplateSummary {
+    pub template_id: String,
+    pub name: String,
+    pub builtin: bool,
+    pub include_safety_check: bool,
 }
 
 /// Everything the app stores about one issue, plus its mapped repo folder.
@@ -209,15 +208,23 @@ impl McpTools {
             .collect())
     }
 
-    /// The exact prompt the app would send for this action, with the safety rules and the optional note.
-    pub fn get_prompt(&self, issue_id: &str, action: PromptAction, note: Option<&str>) -> Result<String, String> {
+    /// The exact prompt the app would send with this template (a built-in id such as `fix`, or one of the user's
+    /// own), with the safety rules unless the template turns them off, and the optional note.
+    pub fn get_prompt(&self, issue_id: &str, template_id: &str, note: Option<&str>) -> Result<String, String> {
         let settings = self.load_settings()?;
-        let watcher = self.watcher_with(settings);
+        let templates = self.load_templates()?;
+        let mut watcher = self.watcher_with(settings);
+        watcher.update_templates(templates);
         let prompt = watcher
-            .prompt_preview(issue_id, prompt_action(action))
-            .map_err(|error| error.to_string())?
-            .unwrap_or_default();
+            .template_preview(issue_id, template_id)
+            .map_err(|error| error.to_string())?;
         Ok(append_note(&prompt, note))
+    }
+
+    /// The templates `get_prompt` accepts, built-ins first, in the order the Issue window lists them.
+    pub fn list_templates(&self) -> Result<Vec<TemplateSummary>, String> {
+        let templates = self.load_templates()?;
+        Ok(templates.templates.iter().map(summarize_template).collect())
     }
 
     pub fn set_status(&self, issue_id: &str, status: StatusChange, now: i64) -> Result<IssueSummary, String> {
@@ -232,6 +239,10 @@ impl McpTools {
 
     fn load_settings(&self) -> Result<Settings, String> {
         Settings::load(&self.config_dir).map_err(|error| error.to_string())
+    }
+
+    fn load_templates(&self) -> Result<Templates, String> {
+        Templates::load(&self.config_dir).map_err(|error| error.to_string())
     }
 
     fn watcher_with(&self, settings: Settings) -> MutexGuard<'_, Watcher> {
@@ -258,8 +269,8 @@ pub struct IssueParams {
 pub struct PromptParams {
     /// The Sentry issue id (the issue_id field of list_issues)
     pub issue_id: String,
-    /// verify, reproduce, plan, fix, or open
-    pub action: PromptAction,
+    /// A template id from list_templates: verify, reproduce, plan, fix, open, or one of the user's own
+    pub action: String,
     /// Optional note from the user, added at the end of the prompt
     #[serde(default)]
     pub note: Option<String>,
@@ -312,14 +323,24 @@ impl BugbellServer {
     }
 
     #[tool(
-        description = "The prompt Bugbell would start Claude Code with for an issue and an action (verify, \
-                          reproduce, plan, fix or open), including the safety rules. Follow it in this session."
+        description = "The prompt Bugbell would start Claude Code with for an issue and a prompt template: a \
+                          built-in action (verify, reproduce, plan, fix or open) or a template id from \
+                          list_templates, filled from the issue, with the safety rules unless the template turns \
+                          them off. Follow it in this session."
     )]
     fn get_prompt(&self, Parameters(params): Parameters<PromptParams>) -> Result<CallToolResult, McpError> {
         let prompt = self
             .tools
-            .get_prompt(&params.issue_id, params.action, params.note.as_deref());
+            .get_prompt(&params.issue_id, &params.action, params.note.as_deref());
         Ok(text_result(prompt))
+    }
+
+    #[tool(
+        description = "The prompt templates get_prompt accepts: id, name, whether it is built in, and whether it \
+                          adds the safety rules. Built-ins come first, then the user's own templates."
+    )]
+    fn list_templates(&self) -> Result<CallToolResult, McpError> {
+        Ok(json_result(self.tools.list_templates()))
     }
 
     #[tool(
@@ -342,8 +363,8 @@ impl ServerHandler for BugbellServer {
             .with_server_info(Implementation::new("bugbell", env!("CARGO_PKG_VERSION")))
             .with_instructions(
                 "Bugbell tracks the Sentry issues assigned to the user. Use check_now or list_issues to see what is \
-                 new, get_prompt to get the task for an issue, and set_status handled once the user confirms the \
-                 work started. Bugbell only reads from Sentry.",
+                 new, list_templates and get_prompt to get the task for an issue, and set_status handled once the \
+                 user confirms the work started. Bugbell only reads from Sentry.",
             )
     }
 }
@@ -393,16 +414,6 @@ fn is_listed(filter: IssueFilter, status: IssueStatus) -> bool {
     }
 }
 
-fn prompt_action(action: PromptAction) -> Action {
-    match action {
-        PromptAction::Verify => Action::VerifyReal,
-        PromptAction::Reproduce => Action::ReproduceLocally,
-        PromptAction::Plan => Action::InvestigatePlan,
-        PromptAction::Fix => Action::Fix,
-        PromptAction::Open => Action::OpenSession,
-    }
-}
-
 /// Handled is what the app records once a session was opened for the issue.
 fn status_action(status: StatusChange) -> Action {
     match status {
@@ -421,6 +432,15 @@ fn summarize(issue_id: &str, record: &IssueRecord, settings: &Settings) -> Issue
         status: record.status,
         repo_path: repo_path_text(settings, &record.project),
         permalink: record.permalink.clone(),
+    }
+}
+
+fn summarize_template(template: &PromptTemplate) -> TemplateSummary {
+    TemplateSummary {
+        template_id: template.id.clone(),
+        name: template.name.clone(),
+        builtin: template.builtin,
+        include_safety_check: template.include_safety_check,
     }
 }
 

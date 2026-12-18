@@ -4,7 +4,8 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 use app::config::settings::{ProjectMapping, Settings};
-use app::console::mcp::{BugbellServer, IssueFilter, McpTools, PromptAction, StatusChange, serve};
+use app::config::templates::Templates;
+use app::console::mcp::{BugbellServer, IssueFilter, McpTools, StatusChange, serve};
 use app::models::issue::{AppState, Issue, IssueStatus};
 use app::support::errors::AppError;
 use app::testing::{FakeIssueSource, FakeSecretStore, TempDir, sample_issue, sample_record};
@@ -262,7 +263,7 @@ fn get_prompt_returns_the_app_prompt_with_the_safety_rules_and_the_note() {
 
     let prompt = setup
         .tools()
-        .get_prompt("1", PromptAction::Plan, Some("Look at the retry code first."))
+        .get_prompt("1", "plan", Some("Look at the retry code first."))
         .unwrap();
 
     assert!(prompt.contains("WEB-1"));
@@ -279,11 +280,11 @@ fn get_prompt_covers_every_launch_action() {
     let tools = setup.tools();
 
     for (action, label) in [
-        (PromptAction::Verify, "Verify it's real"),
-        (PromptAction::Reproduce, "Reproduce locally"),
-        (PromptAction::Plan, "Investigate and plan"),
-        (PromptAction::Fix, "Fix it"),
-        (PromptAction::Open, "Just open a session"),
+        ("verify", "Verify it's real"),
+        ("reproduce", "Reproduce locally"),
+        ("plan", "Investigate and plan"),
+        ("fix", "Fix it"),
+        ("open", "Just open a session"),
     ] {
         let prompt = tools.get_prompt("1", action, None).unwrap();
         assert!(prompt.contains(&format!("Task ({label}):")), "{label}");
@@ -296,9 +297,94 @@ fn get_prompt_for_an_unknown_issue_is_an_error() {
     let setup = Setup::new("mcp-prompt-unknown");
     setup.save_state(&[]);
 
-    let result = setup.tools().get_prompt("99", PromptAction::Fix, None);
+    let result = setup.tools().get_prompt("99", "fix", None);
 
     assert_eq!(result, Err("issue 99 is not tracked".to_string()));
+}
+
+#[test]
+fn get_prompt_uses_a_user_template_and_its_safety_switch() {
+    let setup = Setup::new("mcp-prompt-user-template");
+    setup.save_state(&[("1", IssueStatus::Pending, 100)]);
+    let mut templates = Templates::default();
+    let with_safety_id = templates.add("Link with safety");
+    templates
+        .update(
+            &with_safety_id,
+            "Link with safety",
+            "{link}\n\nFind the cause in {repo}.",
+            true,
+        )
+        .unwrap();
+    let without_safety_id = templates.add("Link only");
+    templates
+        .update(&without_safety_id, "Link only", "{link}\n\n{note}", false)
+        .unwrap();
+    templates.save(&setup.config_dir()).unwrap();
+    let tools = setup.tools();
+
+    let with_safety = tools.get_prompt("1", &with_safety_id, None).unwrap();
+    let without_safety = tools.get_prompt("1", &without_safety_id, Some("Be brief.")).unwrap();
+
+    assert!(with_safety.starts_with("Safety:\n"));
+    assert!(with_safety.ends_with("https://acme.sentry.example/issues/1/\n\nFind the cause in /path/to/repo."));
+    assert_eq!(without_safety, "https://acme.sentry.example/issues/1/\n\nBe brief.");
+}
+
+#[test]
+fn get_prompt_uses_an_edited_built_in() {
+    let setup = Setup::new("mcp-prompt-edited-built-in");
+    setup.save_state(&[("1", IssueStatus::Pending, 100)]);
+    let mut templates = Templates::default();
+    templates
+        .update("fix", "Fix it", "{short_id}: fix it my way.", false)
+        .unwrap();
+    templates.save(&setup.config_dir()).unwrap();
+
+    let prompt = setup.tools().get_prompt("1", "fix", None).unwrap();
+
+    assert_eq!(prompt, "WEB-1: fix it my way.");
+}
+
+#[test]
+fn get_prompt_with_an_unknown_template_is_an_error() {
+    let setup = Setup::new("mcp-prompt-unknown-template");
+    setup.save_state(&[("1", IssueStatus::Pending, 100)]);
+
+    let result = setup.tools().get_prompt("1", "custom-7", None);
+
+    assert_eq!(result, Err("no prompt template with id custom-7".to_string()));
+}
+
+#[test]
+fn list_templates_gives_the_built_ins_then_the_users_own() {
+    let setup = Setup::new("mcp-list-templates");
+    let mut templates = Templates::default();
+    let new_template_id = templates.add("Link only");
+    templates
+        .update(&new_template_id, "Link only", "{link}", false)
+        .unwrap();
+    templates.save(&setup.config_dir()).unwrap();
+
+    let listed = setup.tools().list_templates().unwrap();
+
+    let listed_ids: Vec<&str> = listed.iter().map(|summary| summary.template_id.as_str()).collect();
+    assert_eq!(listed_ids, ["verify", "reproduce", "plan", "fix", "open", "custom-1"]);
+    assert_eq!(listed[3].name, "Fix it");
+    assert!(listed[3].builtin);
+    assert!(listed[3].include_safety_check);
+    assert_eq!(listed[5].name, "Link only");
+    assert!(!listed[5].builtin);
+    assert!(!listed[5].include_safety_check);
+}
+
+#[test]
+fn list_templates_without_a_file_gives_the_built_ins() {
+    let setup = Setup::new("mcp-list-templates-default");
+
+    let listed = setup.tools().list_templates().unwrap();
+
+    assert_eq!(listed.len(), 5);
 }
 
 #[test]
@@ -342,7 +428,7 @@ fn set_status_for_an_unknown_issue_is_an_error_and_changes_nothing() {
 }
 
 #[test]
-fn the_server_answers_initialize_and_lists_the_five_tools_with_only_json_rpc_on_its_output() {
+fn the_server_answers_initialize_and_lists_the_six_tools_with_only_json_rpc_on_its_output() {
     let setup = Setup::new("mcp-protocol");
     let (client_stream, server_stream) = tokio::io::duplex(64 * 1024);
     let (server_reader, server_writer) = tokio::io::split(server_stream);
@@ -462,7 +548,14 @@ fn assert_protocol_output(output_lines: &[String]) {
     tool_names.sort();
     assert_eq!(
         tool_names,
-        ["check_now", "get_issue", "get_prompt", "list_issues", "set_status"]
+        [
+            "check_now",
+            "get_issue",
+            "get_prompt",
+            "list_issues",
+            "list_templates",
+            "set_status",
+        ]
     );
 }
 

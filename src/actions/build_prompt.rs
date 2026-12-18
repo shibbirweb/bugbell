@@ -1,20 +1,69 @@
 use std::path::Path;
 
+use crate::config::templates::PromptTemplate;
 use crate::models::issue::Issue;
 use crate::support::action::Action;
 
-/// The first prompt Claude Code gets for an issue: the issue header, the safety rules, the task for the chosen
-/// action and the user's optional note. Later and Ignore open no session, so they build no prompt.
+/// The first prompt Claude Code gets for a launch action: its built-in template with the default text, filled from
+/// the issue. Later and Ignore open no session, so they build no prompt.
 pub fn build_prompt(action: Action, issue: &Issue, repo_path: Option<&Path>, note: Option<&str>) -> Option<String> {
-    let task = action_instructions(action)?;
-    let prompt = format!(
-        "{}\n\nRead the issue with the Sentry tools (start from the permalink) before anything else.\n\n{}\n\n\
-         Task ({}):\n{task}",
-        issue_header(issue, repo_path),
-        safety_rules(),
-        action.label(),
-    );
-    Some(append_note(&prompt, note))
+    let template = PromptTemplate::builtin(action)?;
+    Some(render(&template, issue, repo_path, note))
+}
+
+/// Fills a template from the issue: every placeholder of `placeholder_names` gets its value (a missing value becomes
+/// empty), an unknown `{name}` stays as written, and the note goes where `{note}` is or under "Note from me:" at the
+/// end.
+pub fn render(template: &PromptTemplate, issue: &Issue, repo_path: Option<&Path>, note: Option<&str>) -> String {
+    append_note(&render_for_editing(template, issue, repo_path), note)
+}
+
+/// Like `render`, but `{note}` stays in the text, so the user sees where a note typed later will go.
+pub fn render_for_editing(template: &PromptTemplate, issue: &Issue, repo_path: Option<&Path>) -> String {
+    let body = place_safety_block(&template.body, template.include_safety_check);
+    fill_placeholders(&body, |name| {
+        placeholder_value(name, issue, repo_path, template.include_safety_check)
+    })
+}
+
+/// The placeholders a template can use, in the order the Templates window lists them.
+pub fn placeholder_names() -> [&'static str; 14] {
+    [
+        "link",
+        "short_id",
+        "title",
+        "project",
+        "repo",
+        "culprit",
+        "level",
+        "events",
+        "users",
+        "first_seen",
+        "last_seen",
+        "note",
+        "details",
+        "safety",
+    ]
+}
+
+/// Every `{name}` in the body that is not a known placeholder, once each, in order of first use. Braces around
+/// anything but letters, digits and underscores (JSON, code) are not counted.
+pub fn unknown_placeholders(body: &str) -> Vec<String> {
+    let mut unknown_names: Vec<String> = Vec::new();
+    fill_placeholders(body, |name| {
+        let is_placeholder_like = name
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || character == '_');
+        if !name.is_empty()
+            && is_placeholder_like
+            && !placeholder_names().contains(&name)
+            && !unknown_names.iter().any(|unknown_name| unknown_name == name)
+        {
+            unknown_names.push(name.to_string());
+        }
+        None
+    });
+    unknown_names
 }
 
 /// The task text for one action, or `None` for Later and Ignore.
@@ -44,7 +93,8 @@ pub fn action_instructions(action: Action) -> Option<&'static str> {
     }
 }
 
-/// The safety block every prompt carries, so a new session never breaks work in progress.
+/// The safety block a prompt carries unless its template turns it off, so a new session never breaks work in
+/// progress.
 pub fn safety_rules() -> &'static str {
     "Safety:\nBefore switching branches or editing any file, run `git status` and check the current branch. If there \
      are uncommitted changes, or the branch belongs to another task, stop and ask me what to do. Follow this \
@@ -52,12 +102,105 @@ pub fn safety_rules() -> &'static str {
      push unless I say so."
 }
 
-/// Adds the user's note at the end under "Note from me:"; a missing or blank note leaves the prompt as it is.
+/// Puts the user's note where the prompt has `{note}` (a missing note leaves it empty there), or else at the end
+/// under "Note from me:"; a missing or blank note then leaves the prompt as it is.
 pub fn append_note(prompt: &str, note: Option<&str>) -> String {
-    match note.map(str::trim) {
-        Some(note_text) if !note_text.is_empty() => format!("{}\n\nNote from me:\n{note_text}", prompt.trim_end()),
-        _ => prompt.to_string(),
+    let typed_note = note.map(str::trim).filter(|note_text| !note_text.is_empty());
+    if prompt.contains("{note}") {
+        return prompt.replace("{note}", typed_note.unwrap_or_default());
     }
+    match typed_note {
+        Some(note_text) => format!("{}\n\nNote from me:\n{note_text}", prompt.trim_end()),
+        None => prompt.to_string(),
+    }
+}
+
+/// With the safety check on, the block goes where the body has `{safety}`, or first when it has none. With it off,
+/// a line holding only `{safety}` is removed with one blank line next to it, and any other `{safety}` becomes empty.
+fn place_safety_block(body: &str, include_safety_check: bool) -> String {
+    if include_safety_check {
+        if body.contains("{safety}") {
+            return body.to_string();
+        }
+        return format!("{{safety}}\n\n{body}");
+    }
+    let mut kept_lines: Vec<&str> = Vec::new();
+    let mut is_after_removed_line = false;
+    for line in body.split('\n') {
+        if line.trim() == "{safety}" {
+            if kept_lines.last().is_some_and(|kept_line| kept_line.trim().is_empty()) {
+                kept_lines.pop();
+                is_after_removed_line = false;
+            } else {
+                is_after_removed_line = true;
+            }
+            continue;
+        }
+        if is_after_removed_line && line.trim().is_empty() {
+            is_after_removed_line = false;
+            continue;
+        }
+        is_after_removed_line = false;
+        kept_lines.push(line);
+    }
+    kept_lines.join("\n")
+}
+
+/// One pass over the text, so a value that itself holds `{...}` (an issue title, say) is never filled again.
+fn fill_placeholders(text: &str, mut value_of: impl FnMut(&str) -> Option<String>) -> String {
+    let mut filled = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(open_position) = rest.find('{') {
+        filled.push_str(&rest[..open_position]);
+        let after_open = &rest[open_position + 1..];
+        let placeholder = after_open
+            .find('}')
+            .and_then(|close_position| value_of(&after_open[..close_position]).map(|value| (value, close_position)));
+        match placeholder {
+            Some((value, close_position)) => {
+                filled.push_str(&value);
+                rest = &after_open[close_position + 1..];
+            }
+            None => {
+                filled.push('{');
+                rest = after_open;
+            }
+        }
+    }
+    filled.push_str(rest);
+    filled
+}
+
+/// The value of one placeholder, or `None` for `{note}` (filled later by `append_note`) and unknown names.
+fn placeholder_value(
+    name: &str,
+    issue: &Issue,
+    repo_path: Option<&Path>,
+    include_safety_check: bool,
+) -> Option<String> {
+    let value = match name {
+        "link" => issue.permalink.clone(),
+        "short_id" => issue.short_id.clone(),
+        "title" => issue.title.clone(),
+        "project" => issue.project.clone(),
+        "repo" => repo_path
+            .map(|repo_folder| repo_folder.display().to_string())
+            .unwrap_or_default(),
+        "culprit" => issue.culprit.clone().unwrap_or_default(),
+        "level" => issue.level.clone().unwrap_or_default(),
+        "events" => issue.count.map(|count| count.to_string()).unwrap_or_default(),
+        "users" => issue
+            .user_count
+            .map(|user_count| user_count.to_string())
+            .unwrap_or_default(),
+        "first_seen" => issue.first_seen.clone().unwrap_or_default(),
+        "last_seen" => issue.last_seen.clone().unwrap_or_default(),
+        "details" => issue_header(issue, repo_path),
+        "safety" if include_safety_check => safety_rules().to_string(),
+        "safety" => String::new(),
+        _ => return None,
+    };
+    Some(value)
 }
 
 fn issue_header(issue: &Issue, repo_path: Option<&Path>) -> String {

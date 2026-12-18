@@ -5,6 +5,7 @@ use std::sync::Arc;
 use crate::actions::reconcile_assignments::reconcile;
 use crate::actions::take_issue_action::{IssueActionPlan, plan_issue_action, preview_prompt};
 use crate::config::settings::{OpenClaudeIn, Settings};
+use crate::config::templates::{PromptTemplate, Templates};
 use crate::models::issue::{AppState, Issue, IssueRecord};
 use crate::services::claude_desktop::DesktopLauncher;
 use crate::services::keychain::SecretStore;
@@ -36,6 +37,7 @@ pub struct PollOutcome {
 pub struct Watcher {
     data_dir: PathBuf,
     settings: Settings,
+    templates: Templates,
     services: WatcherServices,
     latest_issues: HashMap<String, Issue>,
 }
@@ -45,6 +47,7 @@ impl Watcher {
         Watcher {
             data_dir,
             settings,
+            templates: Templates::default(),
             services,
             latest_issues: HashMap::new(),
         }
@@ -56,6 +59,15 @@ impl Watcher {
 
     pub fn update_settings(&mut self, settings: Settings) {
         self.settings = settings;
+    }
+
+    /// The prompt templates, the built-ins with their default text until `update_templates` gives the saved ones.
+    pub fn templates(&self) -> &Templates {
+        &self.templates
+    }
+
+    pub fn update_templates(&mut self, templates: Templates) {
+        self.templates = templates;
     }
 
     /// One fetch with the current settings and the saved token.
@@ -133,8 +145,8 @@ impl Watcher {
         self.apply_action_in(issue_id, action, OpenClaudeIn::Terminal, edited_prompt, note, now)
     }
 
-    /// Like `apply_action`, but a launch action opens Claude Code where `open_claude_in` says. Claude Desktop gets
-    /// the prompt in its link, so no prompt file is written for it.
+    /// Like `apply_action`, but a launch action opens Claude Code where `open_claude_in` says. A launch action
+    /// uses its built-in template as saved.
     pub fn apply_action_in(
         &mut self,
         issue_id: &str,
@@ -144,41 +156,61 @@ impl Watcher {
         note: Option<&str>,
         now: i64,
     ) -> Result<(), AppError> {
-        AppState::with_state(&self.data_dir, |state| {
-            let plan = plan_issue_action(
-                state,
-                &self.settings,
-                issue_id,
-                self.latest_issues.get(issue_id),
-                action,
-                edited_prompt,
-                note,
-            )?;
-            if let IssueActionPlan::Launch { repo_path, prompt } = plan {
-                match open_claude_in {
-                    OpenClaudeIn::Terminal => {
-                        let short_id = state.issues[issue_id].short_id.clone();
-                        let prompt_file = write_prompt_file(&self.data_dir.join("prompts"), &short_id, &prompt, now)?;
-                        self.services
-                            .launcher
-                            .open(&repo_path, &prompt_file, &self.settings.claude_command)?;
-                    }
-                    OpenClaudeIn::ClaudeDesktop => self.services.desktop_launcher.open(&repo_path, &prompt)?,
-                }
-            }
-            state.mark(issue_id, action, now, self.settings.snooze_minutes)
-        })
+        let template = match action.template_id() {
+            Some(template_id) => Some(self.templates.find(template_id)?.clone()),
+            None => None,
+        };
+        self.apply_in(
+            issue_id,
+            template.as_ref(),
+            action,
+            open_claude_in,
+            edited_prompt,
+            note,
+            now,
+        )
+    }
+
+    /// Opens Claude Code for an issue with any template, built-in or the user's own, and marks the issue handled.
+    pub fn apply_template_in(
+        &mut self,
+        issue_id: &str,
+        template_id: &str,
+        open_claude_in: OpenClaudeIn,
+        edited_prompt: Option<&str>,
+        note: Option<&str>,
+        now: i64,
+    ) -> Result<(), AppError> {
+        let template = self.templates.find(template_id)?.clone();
+        self.apply_in(
+            issue_id,
+            Some(&template),
+            Action::OpenSession,
+            open_claude_in,
+            edited_prompt,
+            note,
+            now,
+        )
     }
 
     /// The prompt for an action as the Issue window shows it before editing; `None` for Later and Ignore.
     pub fn prompt_preview(&self, issue_id: &str, action: Action) -> Result<Option<String>, AppError> {
+        match action.template_id() {
+            Some(template_id) => self.template_preview(issue_id, template_id).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// The prompt a template gives for an issue before editing, with `{note}` left where the note will go.
+    pub fn template_preview(&self, issue_id: &str, template_id: &str) -> Result<String, AppError> {
+        let template = self.templates.find(template_id)?;
         let state = AppState::load(&self.data_dir)?;
         preview_prompt(
             &state,
             &self.settings,
             issue_id,
             self.latest_issues.get(issue_id),
-            action,
+            template,
         )
     }
 
@@ -200,6 +232,45 @@ impl Watcher {
             .into_iter()
             .map(|(issue_id, record)| (issue_id.to_string(), record.clone()))
             .collect())
+    }
+
+    /// A launch (with a template) writes the prompt and opens Claude Code where `open_claude_in` says; Claude
+    /// Desktop gets the prompt in its link, so no prompt file is written for it. `mark_as` sets the new status.
+    #[allow(clippy::too_many_arguments)]
+    fn apply_in(
+        &mut self,
+        issue_id: &str,
+        template: Option<&PromptTemplate>,
+        mark_as: Action,
+        open_claude_in: OpenClaudeIn,
+        edited_prompt: Option<&str>,
+        note: Option<&str>,
+        now: i64,
+    ) -> Result<(), AppError> {
+        AppState::with_state(&self.data_dir, |state| {
+            let plan = plan_issue_action(
+                state,
+                &self.settings,
+                issue_id,
+                self.latest_issues.get(issue_id),
+                template,
+                edited_prompt,
+                note,
+            )?;
+            if let IssueActionPlan::Launch { repo_path, prompt } = plan {
+                match open_claude_in {
+                    OpenClaudeIn::Terminal => {
+                        let short_id = state.issues[issue_id].short_id.clone();
+                        let prompt_file = write_prompt_file(&self.data_dir.join("prompts"), &short_id, &prompt, now)?;
+                        self.services
+                            .launcher
+                            .open(&repo_path, &prompt_file, &self.settings.claude_command)?;
+                    }
+                    OpenClaudeIn::ClaudeDesktop => self.services.desktop_launcher.open(&repo_path, &prompt)?,
+                }
+            }
+            state.mark(issue_id, mark_as, now, self.settings.snooze_minutes)
+        })
     }
 }
 

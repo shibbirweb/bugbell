@@ -186,3 +186,49 @@ fn prompts_use_no_em_dash() {
         assert!(!prompt.contains('\u{2014}'), "{action:?}");
     }
 }
+
+/// The prompt as `build_prompt` wrote it before prompt templates: header, read-first line, safety, task.
+fn prompt_before_templates(action: Action, header: &str) -> String {
+    format!(
+        "{header}\n\nRead the issue with the Sentry tools (start from the permalink) before anything else.\n\n{}\n\n\
+         Task ({}):\n{}",
+        safety_rules(),
+        action.label(),
+        action_instructions(action).unwrap(),
+    )
+}
+
+#[test]
+fn built_in_templates_give_exactly_the_prompts_from_before_templates() {
+    let full_issue = sample_issue("1");
+    let full_header = "Sentry issue WEB-1: TypeError: example 1\nProject: web-backend\nCulprit: app/handlers/example\n\
+                       Level: error\nEvents: 3\nUsers affected: 1\nFirst seen: 2026-01-01T00:00:00Z\n\
+                       Last seen: 2026-01-02T00:00:00Z\nPermalink: https://acme.sentry.example/issues/1/\n\
+                       Repository: /path/to/repo";
+    let sparse_issue = Issue {
+        id: "9".to_string(),
+        short_id: "WEB-9".to_string(),
+        title: "Timeout".to_string(),
+        project: "web-backend".to_string(),
+        permalink: "https://acme.sentry.example/issues/9/".to_string(),
+        ..Issue::default()
+    };
+    let sparse_header =
+        "Sentry issue WEB-9: Timeout\nProject: web-backend\nPermalink: https://acme.sentry.example/issues/9/";
+
+    for action in launch_actions() {
+        assert_eq!(
+            build_prompt(action, &full_issue, Some(Path::new("/path/to/repo")), None).unwrap(),
+            prompt_before_templates(action, full_header),
+            "{action:?}"
+        );
+        assert_eq!(
+            build_prompt(action, &sparse_issue, None, Some("Be brief.")).unwrap(),
+            format!(
+                "{}\n\nNote from me:\nBe brief.",
+                prompt_before_templates(action, sparse_header)
+            ),
+            "{action:?}"
+        );
+    }
+}

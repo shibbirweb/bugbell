@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use crate::config::paths::AppPaths;
 use crate::config::settings::Settings;
+use crate::config::templates::Templates;
 use crate::services::claude_desktop::ClaudeDesktop;
 use crate::services::keychain::Keychain;
 use crate::services::notifier::DesktopNotifier;
@@ -18,14 +19,19 @@ pub struct App {
     pub startup_error: Option<String>,
 }
 
-/// Builds the real services and the Watcher. An unreadable `settings.json` is reported in the tray and left on
-/// disk untouched; the app runs on defaults until the user saves Settings.
+/// Builds the real services and the Watcher. An unreadable `settings.json` or `templates.json` is reported in the
+/// tray and left on disk untouched; the app runs on defaults until the user saves Settings or fixes the file.
 pub fn configure() -> Result<App, AppError> {
     let paths = AppPaths::resolve()?;
-    let (settings, startup_error) = match Settings::load(&paths.config_dir) {
+    let (settings, settings_error) = match Settings::load(&paths.config_dir) {
         Ok(settings) => (settings, None),
         Err(error) => (Settings::default(), Some(error.to_string())),
     };
+    let (templates, templates_error) = match Templates::load(&paths.config_dir) {
+        Ok(templates) => (templates, None),
+        Err(error) => (Templates::default(), Some(error.to_string())),
+    };
+    let startup_error = settings_error.or(templates_error);
     let services = WatcherServices {
         issue_source: Arc::new(SentryClient::new()),
         secret_store: Arc::new(Keychain::new()),
@@ -33,7 +39,8 @@ pub fn configure() -> Result<App, AppError> {
         launcher: Arc::new(TerminalLauncher::for_this_os()),
         desktop_launcher: Arc::new(ClaudeDesktop::for_this_os()),
     };
-    let watcher = Watcher::new(paths.data_dir.clone(), settings, services.clone());
+    let mut watcher = Watcher::new(paths.data_dir.clone(), settings, services.clone());
+    watcher.update_templates(templates);
     Ok(App {
         paths,
         watcher,

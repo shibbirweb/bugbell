@@ -1,0 +1,155 @@
+import { Button, CheckBox, HorizontalBox, LineEdit, StandardListView, TextEdit, VerticalBox } from "std-widgets.slint";
+
+export component TemplatesWindow inherits Window {
+    title: "Bugbell: prompt templates";
+    preferred-width: 920px;
+    preferred-height: 680px;
+
+    in property <[StandardListViewItem]> templates;
+    in-out property <int> selected-template: -1;
+    in property <bool> can-edit: true;
+    in property <bool> has-selection;
+    in property <bool> is-builtin;
+    in-out property <string> name-text;
+    in-out property <string> body-text;
+    in-out property <bool> include-safety-check: true;
+    in property <string> warning-text;
+    in property <string> preview-text;
+    in property <string> status-text;
+
+    callback template-selected(int);
+    callback form-edited();
+    callback add-template();
+    callback save();
+    callback reset-to-default();
+    callback delete-template();
+    callback close();
+
+    HorizontalBox {
+        VerticalLayout {
+            width: 240px;
+            spacing: 8px;
+            StandardListView {
+                vertical-stretch: 1;
+                model: root.templates;
+                current-item <=> root.selected-template;
+                current-item-changed(template-index) => {
+                    root.template-selected(template-index);
+                }
+            }
+
+            Button {
+                text: "Add template";
+                enabled: root.can-edit;
+                clicked => {
+                    root.add-template();
+                }
+            }
+        }
+
+        VerticalBox {
+            padding: 0px;
+            Text {
+                text: "Name";
+            }
+
+            LineEdit {
+                text <=> root.name-text;
+                enabled: root.can-edit && root.has-selection;
+                edited(name) => {
+                    root.form-edited();
+                }
+            }
+
+            Text {
+                text: "Prompt text";
+            }
+
+            TextEdit {
+                text <=> root.body-text;
+                enabled: root.can-edit && root.has-selection;
+                vertical-stretch: 1;
+                min-height: 140px;
+                edited(body) => {
+                    root.form-edited();
+                }
+            }
+
+            CheckBox {
+                text: "Include safety check (at {safety}, or first)";
+                checked <=> root.include-safety-check;
+                enabled: root.can-edit && root.has-selection;
+                toggled => {
+                    root.form-edited();
+                }
+            }
+
+            if root.warning-text != "": Text {
+                text: root.warning-text;
+                color: #c0392b;
+                wrap: word-wrap;
+            }
+
+            Text {
+                text: "Placeholders: {link} Sentry link, {short_id}, {title}, {project}, {repo} mapped folder, {culprit}, {level}, {events}, {users}, {first_seen}, {last_seen}, {note} your note (else added at the end), {details} the issue header, {safety} the safety check.";
+                wrap: word-wrap;
+                font-size: 11px;
+            }
+
+            Text {
+                text: "Preview with a sample issue";
+            }
+
+            TextEdit {
+                text: root.preview-text;
+                read-only: true;
+                vertical-stretch: 1;
+                min-height: 140px;
+            }
+
+            Text {
+                text: root.status-text;
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                Button {
+                    text: "Reset to default";
+                    enabled: root.can-edit && root.has-selection && root.is-builtin;
+                    clicked => {
+                        root.reset-to-default();
+                    }
+                }
+
+                Button {
+                    text: "Delete";
+                    enabled: root.can-edit && root.has-selection && !root.is-builtin;
+                    clicked => {
+                        root.delete-template();
+                    }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+
+                Button {
+                    text: "Close";
+                    clicked => {
+                        root.close();
+                    }
+                }
+
+                Button {
+                    text: "Save";
+                    primary: true;
+                    enabled: root.can-edit && root.has-selection;
+                    clicked => {
+                        root.save();
+                    }
+                }
+            }
+        }
+    }
+}
