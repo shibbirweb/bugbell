@@ -9,6 +9,10 @@ const navigationLinks = [
     label: "How it works",
   },
   {
+    href: "#architecture",
+    label: "Diagram",
+  },
+  {
     href: "#actions",
     label: "Actions",
   },
