@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { Geist } from "next/font/google";
 
 import { site } from "@/lib/site";
 
@@ -20,12 +21,18 @@ export const viewport: Viewport = {
   colorScheme: "light",
 };
 
+const wordmarkFont = Geist({
+  subsets: ["latin"],
+  weight: "800",
+  variable: "--font-wordmark",
+});
+
 const noScriptStyle =
   "<style>[data-reveal]{opacity:1!important;filter:none!important;transform:none!important}</style>";
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
+    <html lang="en" className={wordmarkFont.variable}>
       <body suppressHydrationWarning>
         <noscript dangerouslySetInnerHTML={{ __html: noScriptStyle }} />
         {children}
