@@ -29,7 +29,7 @@ Do the parts in order. A later part depends on an earlier part's result.
 
 | What | Value | Checked |
 |---|---|---|
-| App folder | `the repository root/`, a git repository on `main` (D20), GitHub `shibbirweb/bugbell` public (D22) | 2026-12-18 |
+| App folder | this repository, a git repository on `main` (D20), GitHub `shibbirweb/bugbell` public (D22) | 2026-12-18 |
 | Rust toolchain | `rustc 1.98.1`, `cargo 1.98.1` | 2026-12-18 |
 | macOS build tools | Xcode Command Line Tools at `/Library/Developer/CommandLineTools`. No full Xcode, and none may be installed. | 2026-12-18 |
 | Claude Code CLI | `claude` on PATH | 2026-12-18 |
