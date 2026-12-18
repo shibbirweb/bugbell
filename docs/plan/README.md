@@ -226,7 +226,7 @@ Parallel runs (D21, D27): parts 3 and 4 may run at the same time after part 2, a
 - [ ] Part 6 MCP and skill
 - [ ] Part 7 packaging
 - [x] Part 8 release workflow (2026-12-18, merged into `main`)
-- [ ] Part 8b README, license and diagram
+- [x] Part 8b README, license and diagram (2026-12-18, merged into `main`)
 - [ ] Part 8c landing page
 - [ ] Part 9 docs and check
 
@@ -262,6 +262,7 @@ Parallel runs (D21, D27): parts 3 and 4 may run at the same time after part 2, a
 - D28 (2026-12-18): a landing page in `website/`: Next.js static export with basePath `/bugbell`, shadcn/ui, Magic UI for ready-made animated pieces and Motion for custom animation, light and reduced-motion friendly, deployed to GitHub Pages; the interactive diagram moves to `/diagram/` inside it. It runs now beside the others, touching only `website/` until part 8b is merged. The user asked to watch it locally, so its session runs `npm install` once (after the user's yes) and the Next.js dev server; builds stay on CI. Reason: the user wants a free static site under their GitHub Pages and chose these libraries for flexible, fast animation.
 - D29 (2026-12-18): the website uses Bun instead of npm (`bun install`, `bun dev`, `bun run build`, `bun.lock`, `oven-sh/setup-bun` in CI). Reason: the user asked for Bun.
 - D30 (2026-12-18): the website follows the golden ratio everywhere: 61.8 / 38.2 layout splits, Fibonacci spacing (2 to 144 px), a type scale by phi from 16 px with 1.618 line height, 1.618:1 aspect ratios, and durations from the same scale, all as shared design tokens. Reason: the user asked for a golden ratio structure across the site.
+- D31 (2026-12-18): the website footer ends with a giant, page-wide "Bugbell" wordmark in a distinctive style (cut off at the bottom edge, logo-colour gradient or outline, the logo in place of a dot or counter, letters rising in on scroll). Reason: the user asked for a big, unique Bugbell wordmark in the footer.
 
 ## Handoff
 
@@ -321,4 +322,17 @@ Part 8:
   ```
 - Left and checks for the advisor: merge `part-8` with the others (touches no file of parts 3, 4, 8b or 8c apart from separate lines in `AGENTS.md` and `Cargo.toml`). The first Release run is the first real test of the prepare push, the x86_64 cross build and the bundle script; it needs part 7 merged first. If `main` gets branch protection, the `github-actions[bot]` push in `prepare` needs an exception. The first run with `bump: minor` gives `0.1.0`.
 - Decisions: none new. Facts F801 to F803.
+- Open questions: none.
+
+Part 8b:
+- Done (2026-12-18), in worktree `worktrees/part-8b` on branch `part-8b`: commit `6a908d8 feat:[#9] add README, license, notices and architecture diagram`, pushed; CI run 50320112112 green (fmt, clippy, test; nothing Rust changed). Then, on the advisor's plan change for part 8c (from the user): commit `1f9d0c8 feat:[#9] move the diagram to site/diagram/ and link the website`, pushed; CI run 50322145369 green. No local build, so no `target/` and no `cargo clean` needed. The architecture-diagram skill was already at its local path, so no `npx`.
+- What exists: `README.md` (centred logo, tagline, `resources/readme/menu-bar.svg`, a centred "Website (coming soon)" link to `https://shibbirweb.github.io/bugbell/`, the static diagram and "Open the interactive diagram" linked to `https://shibbirweb.github.io/bugbell/diagram/`, how it works, actions table matching part 4's prompt blocks, the safety check, token scopes, Settings fields, menu bar items, MCP setup and the five tools, the skill, where files live per OS from `directories` 6.0.0, privacy, Install with the first-open note, Build from source, placeholder Building and Releasing sections, license, "not affiliated" line and the Made with Slint badge). `LICENSE.md` (MIT, 2026, MD. Shibbir Ahmed). `THIRD_PARTY_NOTICES.md` (Slint Royalty-free 2.0 attribution, F05, with the badge; direct dependency table read from each crate's `Cargo.toml` in the registry, including `ureq`, `arboard` and `image` from Base; `auto-launch` 0.6.1 is not in the local registry, so it is not listed). `resources/icons/{app-icon,tray-template}.svg` (copies of `docs/plan/assets/`). `site/diagram/index.html` (file mode, 960 wide, 10 tiles, 12 arrows, 4 categories, cases "A new issue is assigned to you" and "Ask Claude what's new"; the validator prints OK with one warning, "Claude Code" looks like Title Case, kept as a product name) and `site/diagram/app-icon.svg` for its header, so the folder is self-contained for part 8c to copy. `site/index.html` is only a meta refresh to `diagram/`, a stopgap until part 8c replaces it. `resources/readme/architecture.svg` (same layout, no scripts, a white card with the legend drawn in, so it reads on GitHub's light and dark themes). `.github/workflows/pages.yml` (deploys `site/` on push to `main` when `site/**` or the workflow changes, plus manual run). `AGENTS.md` Style line now allows `LICENSE.md`, `THIRD_PARTY_NOTICES.md` and `docs/plan/`.
+- Checked: both cases clicked in the browser pane and play to the last step; the README SVGs viewed as images; the private-name patterns and the em-dash find nothing in the changed files.
+- GitHub Pages: enabled with the user's yes in chat (source GitHub Actions, F8b01). Nothing is deployed yet: the Pages workflow runs only once `site/` reaches `main`.
+- Left and checks for the advisor and later parts:
+  - Merge `part-8b`: it touches no file of parts 3, 4 or 8 apart from its own Style line in `AGENTS.md` (part 8 adds a separate rule line).
+  - Part 8c (D28): `pages.yml` still uploads `site/`; part 8c changes it to build the Next.js site and copy `site/diagram/` into it at `/diagram/`, and replaces the redirect in `site/index.html`. The README already links `/diagram/` and the site root.
+  - Part 9: `<!-- part 9 -->` markers in README for the exact release file names (part 8's Handoff lists them), the binary path inside the release app for `claude mcp add` (written as `/Applications/Bugbell.app/Contents/MacOS/bugbell`), and the Building and Releasing sections (part 8's Handoff has the Releasing text). Re-check `THIRD_PARTY_NOTICES.md` against the final `Cargo.lock` (marker at its end). The README's Sentry token page name ("User settings > Personal Tokens", URL `/settings/account/api/auth-tokens/`) is from memory, not checked in a live Sentry account.
+- Decisions: none new. Fact F8b01.
+- Files: `README.md`, `LICENSE.md`, `THIRD_PARTY_NOTICES.md`, `AGENTS.md` (one Style line), `resources/icons/{app-icon,tray-template}.svg`, `resources/readme/{architecture,menu-bar}.svg`, `site/index.html`, `site/diagram/{index.html,app-icon.svg}`, `.github/workflows/pages.yml`; `docs/plan/facts.md` (F8b01), this README (Status line, this block), `private.local.md` (the Pages domain).
 - Open questions: none.
