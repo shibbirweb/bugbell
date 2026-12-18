@@ -456,6 +456,7 @@ version = "0.0.0"
 dependencies = [
  "arboard",
  "directories",
+ "i-slint-backend-testing",
  "image",
  "keyring",
  "notify-rust",

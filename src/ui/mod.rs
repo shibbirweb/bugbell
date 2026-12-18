@@ -70,13 +70,7 @@ pub fn run(configured_app: App) -> Result<(), slint::PlatformError> {
         }),
         listed_issues: RefCell::new(Vec::new()),
     });
-    CONTEXT.with(|cell| *cell.borrow_mut() = Some(context));
-
-    with_context(|context| {
-        handlers::settings::wire(context);
-        handlers::issues::wire(context);
-        handlers::templates::wire(context);
-    });
+    install(context);
     tray::forward_menu_events();
     // The macOS tray must be created on the main thread once the event loop runs.
     slint::Timer::single_shot(Duration::from_millis(0), || with_context(|context| context.start()));
@@ -84,6 +78,16 @@ pub fn run(configured_app: App) -> Result<(), slint::PlatformError> {
     let run_result = slint::run_event_loop_until_quit();
     with_context(|context| context.send_poll_command(PollCommand::Quit));
     run_result
+}
+
+/// Keeps the UI context for this thread and wires the windows' callbacks to their handlers.
+pub fn install(context: Rc<UiContext>) {
+    CONTEXT.with(|cell| *cell.borrow_mut() = Some(context));
+    with_context(|context| {
+        handlers::settings::wire(context);
+        handlers::issues::wire(context);
+        handlers::templates::wire(context);
+    });
 }
 
 /// Runs `action` with the UI context. The `Rc` is cloned out first, so `action` may call `with_context` again.
