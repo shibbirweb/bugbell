@@ -36,6 +36,7 @@ image = { version = "0.25.10", default-features = false, features = ["png"] }
 rmcp = { version = "3.16.0", default-features = false, features = ["server", "macros", "transport-io"] }
 tokio = { version = "1.54.2", features = ["rt"] }
 schemars = "1.2.3"
+auto-launch = "0.6.1"
 
 [build-dependencies]
 slint-build = "1.19.1"
@@ -49,3 +50,9 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = false
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+opt-level = "s"

@@ -9,6 +9,7 @@ use crate::config::settings::Settings;
 use crate::models::issue::{Issue, IssueRecord, IssueStatus};
 use crate::services::claude_desktop::DesktopLauncher;
 use crate::services::keychain::SecretStore;
+use crate::services::login_item::LoginItem;
 use crate::services::notifier::Notifier;
 use crate::services::sentry::IssueSource;
 use crate::services::terminal::Launcher;
@@ -161,6 +162,33 @@ impl Launcher for FakeLauncher {
             prompt_file.to_path_buf(),
             claude_command.to_string(),
         ));
+        Ok(())
+    }
+}
+
+/// Keeps the login item state in memory and records every change, or fails when `fail_with` is set. A failing
+/// fake cannot read its state either.
+#[derive(Default)]
+pub struct FakeLoginItem {
+    pub is_enabled: Mutex<bool>,
+    pub changes: Mutex<Vec<bool>>,
+    pub fail_with: Option<AppError>,
+}
+
+impl LoginItem for FakeLoginItem {
+    fn is_enabled(&self) -> Result<bool, AppError> {
+        if let Some(error) = &self.fail_with {
+            return Err(error.clone());
+        }
+        Ok(*self.is_enabled.lock().expect("login item lock"))
+    }
+
+    fn set_enabled(&self, is_enabled: bool) -> Result<(), AppError> {
+        if let Some(error) = &self.fail_with {
+            return Err(error.clone());
+        }
+        *self.is_enabled.lock().expect("login item lock") = is_enabled;
+        self.changes.lock().expect("changes lock").push(is_enabled);
         Ok(())
     }
 }

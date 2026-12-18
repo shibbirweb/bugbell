@@ -5,6 +5,7 @@ use crate::config::settings::Settings;
 use crate::config::templates::Templates;
 use crate::services::claude_desktop::ClaudeDesktop;
 use crate::services::keychain::Keychain;
+use crate::services::login_item::{LoginItem, SystemLoginItem};
 use crate::services::notifier::DesktopNotifier;
 use crate::services::sentry::SentryClient;
 use crate::services::terminal::TerminalLauncher;
@@ -16,6 +17,7 @@ pub struct App {
     pub paths: AppPaths,
     pub watcher: Watcher,
     pub services: WatcherServices,
+    pub login_item: Arc<dyn LoginItem + Send + Sync>,
     pub startup_error: Option<String>,
 }
 
@@ -45,6 +47,7 @@ pub fn configure() -> Result<App, AppError> {
         paths,
         watcher,
         services,
+        login_item: Arc::new(SystemLoginItem),
         startup_error,
     })
 }
