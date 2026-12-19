@@ -342,7 +342,7 @@ export component TemplatesWindow inherits Window {
                     }
                 }
 
-                StatusLine {
+                if root.status-text != "": StatusLine {
                     text: root.status-text;
                     tone: root.status-tone;
                 }
