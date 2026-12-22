@@ -12,7 +12,7 @@ use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, IndexPath, Sizable as _, Theme, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyWindowHandle, App, AsyncApp, Context, Entity, FontWeight, QuitMode, SharedString, Subscription, TitlebarOptions,
+    AnyWindowHandle, AsyncApp, Context, Entity, FontWeight, QuitMode, SharedString, Subscription, TitlebarOptions,
     Window, WindowBounds, WindowOptions, WindowingRequest, div, px, size,
 };
 use tray_icon::menu::{Menu, MenuEvent, MenuItem};
