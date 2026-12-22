@@ -1,6 +1,6 @@
 # bugbell: Bugbell, Sentry assignments to Claude Code
 
-A small cross-platform menu bar (tray) app in Rust with a native Slint UI, plus an MCP server mode and a Claude Code skill so Claude can use it directly. Open source under MIT, released from GitHub (macOS first, Windows and Linux later). It polls Sentry with the user's personal token for unresolved issues assigned to them, shows a notification for each new one, lets the user pick what to do (verify, reproduce, plan, fix, just open, later, ignore) with an editable prompt, and opens Claude Code in a terminal in the mapped local repo. It does not use a Sentry webhook, a Sentry integration or Slack, and it never changes anything in Sentry.
+A small cross-platform menu bar (tray) app in Rust with a native UI (Slint today, moving to GPUI in parts 7f to 7h, D46), plus an MCP server mode and a Claude Code skill so Claude can use it directly. Open source under MIT, released from GitHub (macOS first, Windows and Linux later). It polls Sentry with the user's personal token for unresolved issues assigned to them, shows a notification for each new one, lets the user pick what to do (verify, reproduce, plan, fix, just open, later, ignore) with an editable prompt, and opens Claude Code in a terminal in the mapped local repo. It does not use a Sentry webhook, a Sentry integration or Slack, and it never changes anything in Sentry.
 
 The work is split into 9 short parts. Run each part in its own new session so the context stays small.
 
@@ -23,7 +23,7 @@ The session then:
 
 From split-plan-skill a part session needs only its runner checklist, `references/running-a-part.md` in the skill's folder (install with `npx @shibbirweb/split-plan-skill`; the maintainer's local path is in `private.local.md`).
 
-Do the parts in order. A later part depends on an earlier part's result.
+Do the parts in the order of the Status list. A later part depends on an earlier part's result.
 
 ## Base
 
@@ -43,7 +43,7 @@ The maintainer's org, project and folder names (private file) belong in the main
 - Code goes in this repository; plan files only in `docs/plan/`. Touch no other repository.
 - Plan files live in the main checkout's `docs/plan/` (D26). A part working in a worktree edits the plan there (`<main checkout>/docs/plan/`), never its worktree's copy; the advisor commits plan changes on `main`. Local-only details (the maintainer's Sentry values, skill folder paths, the private-name list) are in `docs/plan/private.local.md`, which is git-ignored: read it when a step needs them and never copy its contents into a tracked file.
 - The app's code, tests, fixtures and README are generic: no names from the maintainer's employer or private projects, org slugs, project slugs, people or paths (the list is in `private.local.md`). Use placeholders such as `acme`, `web-backend`, `/path/to/repo`. (It may be published later.)
-- Folder layout and style as in "Architecture" below (Laravel Rust style, D18). Logic in `actions/` and `services/`; Slint glue only in `ui/`; real tests for every action and service.
+- Folder layout and style as in "Architecture" below (Laravel Rust style, D18). Logic in `actions/` and `services/`; UI toolkit code (Slint, later GPUI) only in `ui/`; real tests for every action and service.
 - The Sentry token is never printed, logged, written to a file, put in a test, or read back into the chat. It lives in the system keychain only. Tests use fake tokens such as `test-token`.
 - The app only reads from Sentry (GET requests). It never resolves, assigns or edits anything.
 - No full Xcode, no Tauri, no web view, no Electron, no npm. Only `cargo` and the Xcode Command Line Tools (`codesign`, `plutil`).
@@ -215,6 +215,9 @@ Keychain entry: service `bugbell`, account `sentry-token`.
 | 7c | #14 | `part-07c-prompt-templates.md` | Editable and user-defined prompt templates with placeholders, a Templates window, MCP support (D39) |
 | 7e | #16 | `part-07e-list-paging.md` | Issue window lists a page at a time with Show more; "Issues per load" setting, default 10; the background check is unchanged (D42) |
 | 7d | #15 | `part-07d-ui-polish.md` | Polished, professional look for the Settings, Issue and Templates windows and the tray menu, after 7 and 7c are merged (D41) |
+| 7f | #17 | `part-07f-gpui-trial.md` | A trial app on a branch (never merged) that checks GPUI with the tray, the look, memory and size, and ends with the user's go or no-go (D46, D48) |
+| 7g | #18 | `part-07g-gpui-shell-and-settings.md` | App shell, tray wiring, theme and Settings window on GPUI, on branch `gpui` (D49) |
+| 7h | #19 | `part-07h-gpui-issues-and-templates.md` | Issue and Templates windows on GPUI, Slint removed, README screenshots; the branch is then merged (D49) |
 | 8 | #8 | `part-08-release-workflow.md` | Release workflow (D23): automatic version bump, CHANGELOG section as release notes, macOS arm64 and Intel zips; Windows and Linux jobs written but off |
 | 8b | #9 | `part-08b-readme-and-diagram.md` | README with logo header, LICENSE.md, THIRD_PARTY_NOTICES.md, logo SVGs, interactive diagram page and static SVG, Pages workflow (D27) |
 | 8c | #12 | `part-08c-landing-page.md` | Next.js static landing page in `website/` with shadcn/ui, Magic UI and Motion, deployed to GitHub Pages with the diagram at `/diagram/` (D28) |
@@ -235,7 +238,10 @@ Parallel runs (D21, D27): parts 3 and 4 may run at the same time after part 2, a
 - [x] Part 7b Issue window and Claude Desktop (2026-12-19, merged into `main`)
 - [x] Part 7c prompt templates (2026-12-19, merged into `main`)
 - [x] Part 7e list paging (2026-12-19, merged into `main`)
-- [ ] Part 7d UI polish
+- [x] Part 7d UI polish (dropped 2026-12-23, not merged: the windows are rebuilt in GPUI instead, D47)
+- [ ] Part 7f GPUI trial
+- [ ] Part 7g GPUI shell and Settings window
+- [ ] Part 7h GPUI Issue and Templates windows
 - [x] Part 8 release workflow (2026-12-18, merged into `main`)
 - [x] Part 8b README, license and diagram (2026-12-18, merged into `main`)
 - [x] Part 8c landing page (2026-12-18, merged into `main`)
@@ -288,6 +294,10 @@ Parallel runs (D21, D27): parts 3 and 4 may run at the same time after part 2, a
 - D43 (2026-12-19): part 7c's Templates window lists the variables as rows (placeholder, meaning, value for the sample issue, click to copy) above the sample preview, from one list in `build_prompt.rs`. Reason: the user asked for the available variables with their meaning and a sample preview; the one-line cheat sheet was too terse.
 - D44 (2026-12-19): parts run their hands-on checks on the CI-built app themselves: download the artifact, open the app, drive the windows and tray with computer use (screenshots, clicks, typing), and read `settings.json`, `state.json`, `templates.json` and the prompt files. They hand the user only what a session must not do: macOS permission and security prompts (notifications, Automation for Terminal, login items), anything that would type or show the Sentry token (it is already in the keychain; never read or print it), and the final look approval in 7d (from screenshots). One app copy and one testing session at a time: ask the user before quitting a copy they started. Reason: the user asked the sessions to test by themselves.
 - D45 (2026-12-19): sessions have no computer-use tools and UI scripting is refused, so the user does the clicking in hands-on checks. The session gives one short step at a time, waits for the user's result or screenshot, and checks the saved files (`settings.json`, `state.json`, `templates.json`, prompt files) itself. Replaces the clicking part of D44 until the user turns computer use on. Reason: the user chose to click themselves.
+- D46 (2026-12-23): the UI moves from Slint to GPUI, through GPUI Kit (`gpui-kit`, Apache-2.0: GPUI plus ready-made styled components), with exact versions pinned. Replaces D2's and D3's choice of Slint; no web view and no full Xcode still hold. D15 ends when part 7h removes Slint. Reason: the user asked for GPUI because it will look better.
+- D47 (2026-12-23): part 7d is dropped and not merged; the GPUI work starts from `main` at `69b3f2e`. Branch `part-7d` stays as a reference for layout and for its small non-visual pieces, which part 7h brings over (issue level, events and users, the count in Review issues, the tray menu order). Reason: the user chose to skip 7d and plan GPUI.
+- D48 (2026-12-23): a trial (part 7f) comes before the switch, and the user decides on its results. Reason: GPUI draws on the GPU and may use more memory than the light app the user wants, it is before 1.0, and nobody has shown it working with `tray-icon` for this app.
+- D49 (2026-12-23): parts 7g and 7h share the branch `gpui`, one after the other, and it is merged into `main` once, after 7h. Reason: Slint and GPUI cannot share one event loop, and `main` must always hold a complete app; two parts keep each session short.
 
 ## Handoff
 
@@ -297,7 +307,8 @@ Advisor (2026-12-19, written before compacting the advisor session):
 - Merged into `main` and pushed: parts 1, 2, 3, 4, 5, 6, 7, 7b, 8, 8b, 8c. `main` is at the plan commit after part 7; CI green on `5c24db8` (fmt, clippy, tests, changelog, app build). Landing page live at https://shibbir.me/bugbell/ (GitHub Pages, shibbirweb.github.io redirects there).
 - Merged: part 7c (prompt templates, issue #14), squashed into one commit on 2026-12-19.
 - Merged: part 7e (list paging, issue #16), squashed into one commit on 2026-12-19.
-- Next: part 7d (UI polish, issue #15) in a new worktree, started on the user's word; then part 9 (final check, issue #9) alone, last. The user asked for part 9 after part 7; it now waits for 7c, 7e and 7d.
+- Dropped: part 7d (UI polish, issue #15), on 2026-12-23 (D47). Branch `part-7d` (head `bb929ef`, CI green) stays on GitHub as a reference; never merge it.
+- Next: part 7f (GPUI trial, issue #17) in worktree `worktrees/part-7f`, branch `part-7f` from `main`, started on the user's word. After the user's go: parts 7g and 7h (issues #18, #19) in worktree `worktrees/gpui`, branch `gpui` from `main`, then the merge. Part 9 (final check, issue #9) runs alone, last.
 - Standing user instructions: the user clicks through hands-on checks, guided one step at a time, and the session checks the saved files (D45); merge finished parts after their checks and CI; push `main` after merges; archive a part's session after its merge only when the user says so; remove merged worktrees; no local Rust builds (CI builds, `gh workflow run CI --ref <branch>` when GitHub has no Apple Silicon runner, never delete or force-push branches); scan for the private names in `private.local.md` before every push.
 - The user is running the CI build of `main` from `/tmp/bugbell-main/Bugbell.app`.
 
@@ -457,3 +468,15 @@ Part 7e:
 - Decisions: none new. Facts F7e01.
 - Files: `src/config/settings.rs`, `src/actions/{settings_form,page_issue_list,mod}.rs`, `src/ui/mod.rs`, `src/ui/handlers/{issues,settings}.rs`, `resources/ui/{issues,settings}.slint`, `tests/{page_issue_list,issue_window,settings,settings_form,templates_window}.rs`, `README.md`, `CHANGELOG.md`; `docs/plan/facts.md` (F7e01), this README (File formats, Status line, this block).
 - Open questions: none.
+
+Part 7d:
+- Dropped on 2026-12-23 (D47), not merged. Was on branch `part-7d` from `main` at `69b3f2e`, head `bb929ef`; two hands-on checks were still open (the tray menu's look, Escape closing Settings) and move to part 7h.
+- User choices (2026-12-19): Slint's Cupertino style on macOS (Fluent stays on Windows and Linux); primary buttons in the system accent colour (std `Button` with `primary`), not a custom brand-red button; level, events and users stored per issue so the Issue header can show them; Slint's prebuilt `slint-viewer` and `slint-compiler` 1.19.1 in the session scratchpad for `--check` and `--screenshot` previews (no Rust build).
+- Step 1 change list (before editing):
+  - Shared: `resources/ui/theme.slint` with a spacing scale (4, 8, 12, 16, 24), font sizes (11, 13, 15, 20), radii (6, 10), brand colours, light and dark colours from `Palette` (sidebar, card, separator, secondary text, success, warning, error), and small parts: section box with a title, right-aligned form label, status line with an icon and colour, badge, sidebar row.
+  - Settings: sections Sentry (URL, organization, token with Remove, Test connection with its result as an icon and colour), Checking (interval, snooze, issues per load), Claude (open in, command, Prompt templates button), Projects (labelled editor, example placeholder, inline check of the lines while typing), General (start at login). One right-aligned label column. Cancel and Save bottom right, Save primary. Return saves from a one-line field, Escape cancels. Errors in red with an icon above the buttons, so a refused Save can't be missed.
+  - Issue window: sidebar with a segmented New / All assigned switch, rows with short id, status badge, title (two lines at most) and project, a quiet full-width Show more; header with title, short id, project, level, events, users and an Open in Sentry link; Action, prompt and note grouped; primary start button by the setting, the other secondary, Later and Ignore quiet; empty state with the logo and a short message. Escape closes.
+  - Templates: same sidebar pattern with a Built-in or Custom tag, monospace prompt text, variables as whole rows (no half row) that copy on click, preview in a framed panel. Escape closes.
+  - Tray: status line, Review issues with the new count, Check now, Pause, Prompt templates..., Settings..., Quit Bugbell.
+  - Window sizes: preferred and minimum sizes per window.
+- First Save in Settings (7e): every Save exit that shows a message without writing `settings.json` is a form check (Sentry URL, Claude command, Projects lines) or a file write error; all depend only on the form, so no code path fails once and then works with the same form. 7e's transcript shows the user was asked for 25 and ended at 7, so the form changed between the two Saves. Most likely a refused Projects line or another check whose message was plain text and easy to miss. Fixed by making refusals visible (red, icon) and checking Projects lines while typing.

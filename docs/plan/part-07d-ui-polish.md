@@ -2,6 +2,8 @@
 
 ## Goal
 
+Dropped on 2026-12-23, not merged (D47): the windows are rebuilt in GPUI in parts 7f to 7h. Kept for reference.
+
 Make the Settings, Issue and Templates windows look like a polished, professional macOS app (D41), without changing what they do. Runs after parts 7, 7c and 7e are merged, because they all change these windows.
 
 ## Read first
