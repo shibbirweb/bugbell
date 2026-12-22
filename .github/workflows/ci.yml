@@ -67,6 +67,44 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Bundle, zip and report the GPUI trial
+        if: github.ref == 'refs/heads/part-7f'
+        run: |
+          scripts/bundle-trial-macos.sh target/release/gpui-trial
+          mkdir -p ci-trial
+          ditto -c -k --keepParent "dist/Bugbell GPUI Trial.app" ci-trial/BugbellGpuiTrial.zip
+          ls -l target/release/gpui-trial ci-trial/BugbellGpuiTrial.zip
+          du -sh "dist/Bugbell GPUI Trial.app"
+
+      - name: Upload the GPUI trial
+        if: github.ref == 'refs/heads/part-7f'
+        uses: actions/upload-artifact@v7
+        with:
+          name: gpui-trial-macos-arm64-app
+          path: ci-trial/BugbellGpuiTrial.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  trial-command-line-tools:
+    name: GPUI trial with the Command Line Tools only
+    if: github.ref == 'refs/heads/part-7f'
+    runs-on: macos-latest
+    env:
+      DEVELOPER_DIR: /Library/Developer/CommandLineTools
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Show the active developer folder
+        run: |
+          ls "$DEVELOPER_DIR"
+          xcode-select -p
+          if xcrun --find metal; then echo "metal tool: found"; else echo "metal tool: not found"; fi
+
+      - name: cargo build (gpui-trial)
+        run: cargo build --locked --bin gpui-trial
+
   changelog:
     name: changelog
     runs-on: ubuntu-latest

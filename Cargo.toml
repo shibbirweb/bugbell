@@ -5,6 +5,10 @@ edition = "2024"
 license = "MIT"
 description = "Menu bar app that watches Sentry issues assigned to you and opens Claude Code in the right repo"
 
+[[bin]]
+name = "gpui-trial"
+path = "src/bin/gpui_trial.rs"
+
 [lib]
 name = "app"
 path = "src/lib.rs"
@@ -37,6 +41,9 @@ rmcp = { version = "3.16.0", default-features = false, features = ["server", "ma
 tokio = { version = "1.54.2", features = ["rt"] }
 schemars = "1.2.3"
 auto-launch = "0.6.1"
+# Trial only (src/bin/gpui_trial.rs), never merged.
+gpui-kit = "=1.1.0"
+async-channel = "2.5.0"
 
 [build-dependencies]
 slint-build = "1.19.1"
@@ -44,6 +51,7 @@ slint-build = "1.19.1"
 [dev-dependencies]
 # Drives the real windows in tests without a screen.
 i-slint-backend-testing = "1.19.1"
+gpui-kit = { version = "=1.1.0", features = ["test-support"] }
 
 [profile.dev]
 debug = "line-tables-only"
