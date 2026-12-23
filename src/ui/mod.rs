@@ -12,6 +12,7 @@ use crate::jobs::check_assignments::{PollCommand, start_polling};
 use crate::models::issue::Issue;
 use crate::services::login_item::LoginItem;
 use crate::services::notifier::NotificationTarget;
+use crate::services::running_instance::RunningInstance;
 use crate::services::sentry_details::DetailsSource;
 use crate::services::watcher::{Watcher, WatcherServices};
 use crate::support::errors::AppError;
@@ -49,7 +50,7 @@ pub enum UiEvent {
 }
 
 /// Runs the tray app until Quit: no window opens by itself, except Settings when no token is saved yet.
-pub fn run(configured_app: crate::app::App) {
+pub fn run(configured_app: crate::app::App, running_instance: Option<RunningInstance>) {
     let crate::app::App {
         paths,
         watcher,
@@ -100,6 +101,9 @@ pub fn run(configured_app: crate::app::App) {
         receive_notification_clicks(notification_clicks, cx);
         start(cx);
         watch_quiet_hours(cx);
+        if let Some(running_instance) = running_instance {
+            follow_second_starts(running_instance, cx);
+        }
     });
 }
 
@@ -156,6 +160,25 @@ fn watch_quiet_hours(cx: &mut App) {
                     cx.global_mut::<UiContext>().follow_quiet_hours(now);
                 }
             });
+        }
+    })
+    .detach();
+}
+
+/// Starting Bugbell again brings up the one that runs, with what the user most likely wants to see.
+fn follow_second_starts(running_instance: RunningInstance, cx: &mut App) {
+    cx.spawn::<_, ()>(async move |cx| {
+        loop {
+            cx.background_executor().timer(Duration::from_secs(1)).await;
+            if running_instance.take_show_request() {
+                cx.update(|cx| {
+                    if cx.global::<UiContext>().has_token() {
+                        windows::issues::open(cx);
+                    } else {
+                        windows::settings::open(cx);
+                    }
+                });
+            }
         }
     })
     .detach();

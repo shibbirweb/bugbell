@@ -17,6 +17,8 @@ env:
 jobs:
   check:
     name: fmt, clippy, test
+    # Temporary: no Mac runners while release 0.1.0 needs them and the empty Linux windows are looked into.
+    if: github.ref != 'refs/heads/part-10b'
     # Intel: GitHub often has no arm64 Mac free, and nothing in the tests depends on the processor.
     runs-on: macos-26-intel
     steps:
@@ -56,6 +58,8 @@ jobs:
 
   build:
     name: build (macOS ${{ matrix.arch }})
+    # Temporary: no Mac runners while release 0.1.0 needs them and the empty Linux windows are looked into.
+    if: github.ref != 'refs/heads/part-10b'
     # Both on Intel: GitHub often has no arm64 Mac free, and Apple's tools build for either processor on both.
     runs-on: macos-26-intel
     strategy:
@@ -181,6 +185,7 @@ jobs:
       matrix:
         system:
           - ubuntu-22.04
+          - ubuntu-24.04
           - ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -211,6 +216,53 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: smoke-pictures-${{ matrix.system }}
+          path: smoke-pictures
+          retention-days: 7
+
+  # Temporary: why windows stay empty on Ubuntu 22.04.
+  linux-empty-windows:
+    name: empty windows (${{ matrix.graphics }})
+    needs: linux-package
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        graphics:
+          - opengl
+          - new-mesa
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install system packages
+        run: |
+          if [ "${{ matrix.graphics }}" = "new-mesa" ]; then
+            sudo add-apt-repository -y ppa:kisak/mesa
+          fi
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-x11-0 libfontconfig1 vulkan-tools mesa-utils libgl1-mesa-dri libegl1
+          sudo apt-get install -y xvfb mesa-vulkan-drivers openbox dbus-x11 x11-utils imagemagick python3-dbus python3-gi
+          dpkg -l mesa-vulkan-drivers libgl1-mesa-dri | tail -2
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: bugbell-linux-x86_64
+          path: release
+
+      - name: Smoke test
+        run: |
+          if [ "${{ matrix.graphics }}" = "opengl" ]; then
+            export VK_ICD_FILENAMES=/nonexistent VK_DRIVER_FILES=/nonexistent
+          fi
+          vulkaninfo --summary || true
+          mkdir -p smoke
+          tar -xzf release/*.tar.gz -C smoke --strip-components=1
+          .github/scripts/smoke-linux.sh smoke/bugbell smoke-pictures
+
+      - name: Upload the pictures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: empty-windows-${{ matrix.graphics }}
           path: smoke-pictures
           retention-days: 7
 
