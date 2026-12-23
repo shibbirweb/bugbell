@@ -247,7 +247,7 @@ Parallel runs (D21, D27): parts 3 and 4 may run at the same time after part 2, a
 - [x] Part 7f GPUI trial (2026-12-23, go; branch `part-7f` is never merged)
 - [x] Part 7g GPUI shell and Settings window (2026-12-23, merged into `main` with 7h; the rest of the hands-on check is in part 9, D52)
 - [x] Part 7h GPUI Issue and Templates windows (2026-12-23, merged into `main`; the user's approval of the look is in part 9, D52)
-- [ ] Part 7i assignee, resolved issues and clearer badges (at step 10: the last push and its CI run are left)
+- [x] Part 7i assignee, resolved issues, project and assignee filters, clearer badges (2026-12-23, on branch `part-9`, not merged; hands-on checks in part 9)
 - [ ] Part 7j stack trace and event variables
 - [ ] Part 7k full issue details in the Issue window
 - [ ] Part 7l filters for every issue field
@@ -337,8 +337,9 @@ Advisor (2026-12-19, written before compacting the advisor session):
 - Done: part 7f (GPUI trial, issue #17) on 2026-12-23 with a go (D50). Branch `part-7f` stays on GitHub and is never merged.
 - Done: part 7g (issue #18) on 2026-12-23, on branch `gpui`, not merged.
 - Merged: parts 7g and 7h (GPUI, issues #18 and #19), squashed into one commit on 2026-12-23. Slint is gone from `main`.
-- In progress: part 9 (issue #9), branch `part-9`, head `b7b56e4`, CI green. Its full test is paused at step 1 for part 7i.
-- Next: part 7i (issue #20), running since 2026-12-23, then part 7j (issue #21), then part 7k (issue #22), then part 7l (issue #23), then part 7m (issue #24), one after the other in worktree `worktrees/part-9` on the same branch `part-9`. Then the part 9 session runs the full test from step 1 on the new build, and the advisor merges `part-9` into `main` when it passes (the user asked for that in advance). The first release is the user's to start.
+- In progress: part 9 (issue #9), branch `part-9`. Its full test is paused at step 1 until parts 7j to 7m are done; it starts again from step 1 on the final build.
+- Done: part 7i (issue #20), on `part-9` at `006e3e5`, CI green, not merged.
+- Next: part 7j (issue #21), running since 2026-12-23, then part 7k (issue #22), then part 7l (issue #23), then part 7m (issue #24), one after the other in worktree `worktrees/part-9` on the same branch `part-9`; the advisor commits and pushes for them (D65). Then the part 9 session runs the full test from step 1 on the final build, and the advisor merges `part-9` into `main` when it passes (the user asked for that in advance). The first release is the user's to start.
 - Standing user instructions: the user clicks through hands-on checks, guided one step at a time, and the session checks the saved files (D45); merge finished parts after their checks and CI; push `main` after merges; archive a part's session after its merge only when the user says so; remove merged worktrees; no local Rust builds (CI builds, `gh workflow run CI --ref <branch>` when GitHub has no Apple Silicon runner, never delete or force-push branches); scan for the private names in `private.local.md` before every push.
 
 Part 9: (2026-12-23, not done: steps 1 to 4 done; the full test is paused at its step 1)
@@ -376,15 +377,15 @@ Part 9: (2026-12-23, not done: steps 1 to 4 done; the full test is paused at its
 - Files: `.github/workflows/{ci,release}.yml`, `README.md`, `AGENTS.md`, `THIRD_PARTY_NOTICES.md`, `website/src/` (five files). Plan: `README.md`, `facts.md`, `checks.md`, uncommitted for the advisor. No local Rust build.
 - Open questions: should the arm64 build also move to the Intel runner (cross-compiled)? A release otherwise waits for the same scarce arm64 runner, which was lost three times on this day (`main` once, `part-9` twice). Asked, not answered yet.
 
-Part 7i: (2026-12-23, not done: the last push and its CI run are left)
-- Done: steps 1 to 9, committed as `f2f4173` on `part-9` (the user approved that command in the part session). CI run 51348376526: fmt, clippy, all 327 tests, the window images and the Intel build are green on the first try; the arm64 build had no runner yet.
+Part 7i: (2026-12-23, done; no hands-on check, D52)
+- Done: steps 1 to 10. Branch `part-9`, head `006e3e5`, three commits on `b7b56e4` (`f2f4173` pushed from the part session with the user's approval, `0e5a93e` and `006e3e5` by the advisor, D65), not merged. CI run 51361780070 is green at the head: fmt, clippy, 327 tests, the window images, and both Mac builds (F7i05).
 - Look: all views checked in light and dark on the images of runs 51348376526 and 51357619469 (`0e5a93e`, pushed by the advisor), also at the smallest window size, where the views and both filters fit. One flaw found: the light badge Opened was pale cyan on pale cyan; it now has a darker colour (`theme.info` in `src/ui/theme.rs`).
-- Left: push that colour, look at `issues-badges-light`, get both Mac builds green, tick Status.
+- Not seen as an image, only tested by their texts and buttons: the loading, error, no mapped projects and empty filter states, and the tooltips. Only the real Sentry can prove the searches (F7i01).
 - How it works: New and Mine still come from `state.json`. Everyone and Resolved ask Sentry for one page when opened, on Show more, on Refresh and after saved settings change, never on a check. The issues live in memory in the window. `state.json` gains `opened_elsewhere` (ids only) and, on the user's own records, the assignee, the Sentry status and first and last seen. Filter names come from the loaded issues (F7i02).
 - Filters (D60), for part 7l: the state, the choices and the Sentry query are in one pure place, `src/actions/filter_issues.rs`. `IssueFilters` holds the choices, `keeps` filters saved records, `offered_in` drops what a view does not offer, `description` names the active filters, and `sentry_query` builds the search text and the project list. Every searched value goes through `quoted`, which quotes and escapes it; projects go into the `project` parameter. In the window, `render_filters` in `src/ui/windows/issues.rs` is the only spot with filter controls. Tests: `tests/filter_issues.rs`.
 - The project filter: New and Mine offer the projects of the user's own issues, Everyone the mapped ones, Resolved both plus those of the loaded issues. A choice a view does not offer is not applied there, but comes back in a view that has it.
 - Tests changed: "handled" renamed in the existing ones, `AppState` literals filled with `..AppState::default()`, the All assigned button ids renamed.
-- Facts F7i01 to F7i04. The new hands-on checks are under step 7 of the list in `Part 9:`.
+- Facts F7i01 to F7i05. The new hands-on checks are under step 7 of the list in `Part 9:`; that test needs a build of the final head, not of this one, when parts 7j to 7m follow first (D63).
 
 Part 7h: (2026-12-23, done; no hands-on check, D52)
 - Done: steps 1 to 8. Branch `gpui`, head `1aacff2`, 5 commits on `3791b6f`, pushed, not merged. The Issue and Templates windows are rebuilt on GPUI, Slint is gone, and `git grep -i slint` finds nothing outside `docs/plan/`.
