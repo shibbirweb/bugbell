@@ -5,6 +5,7 @@ pub mod login_item;
 pub mod mac_notification;
 pub mod notifier;
 pub mod opener;
+pub mod running_instance;
 pub mod sentry;
 pub mod sentry_details;
 pub mod sentry_details_json;
