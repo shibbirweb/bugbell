@@ -10,6 +10,7 @@ use crate::config::paths::AppPaths;
 use crate::jobs::check_assignments::{PollCommand, start_polling};
 use crate::models::issue::Issue;
 use crate::services::login_item::LoginItem;
+use crate::services::sentry_details::DetailsSource;
 use crate::services::watcher::{Watcher, WatcherServices};
 use crate::support::errors::AppError;
 use crate::ui::tray::Tray;
@@ -23,6 +24,8 @@ pub mod windows;
 pub struct UiContext {
     pub paths: AppPaths,
     pub services: WatcherServices,
+    /// Only the Issue window reads through it.
+    pub details_source: Arc<dyn DetailsSource + Send + Sync>,
     pub login_item: Arc<dyn LoginItem + Send + Sync>,
     pub watcher: Watcher,
     pub poll_commands: Sender<PollCommand>,
@@ -45,6 +48,7 @@ pub fn run(configured_app: crate::app::App) {
         paths,
         watcher,
         services,
+        details_source,
         login_item,
         startup_error,
     } = configured_app;
@@ -61,6 +65,7 @@ pub fn run(configured_app: crate::app::App) {
     let context = UiContext {
         paths,
         services,
+        details_source,
         login_item,
         watcher,
         poll_commands,

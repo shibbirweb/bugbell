@@ -9,6 +9,7 @@ use crate::services::login_item::{LoginItem, SystemLoginItem};
 use crate::services::notifier::DesktopNotifier;
 use crate::services::opener::SystemLinkOpener;
 use crate::services::sentry::SentryClient;
+use crate::services::sentry_details::DetailsSource;
 use crate::services::terminal::TerminalLauncher;
 use crate::services::watcher::{Watcher, WatcherServices};
 use crate::support::errors::AppError;
@@ -18,6 +19,7 @@ pub struct App {
     pub paths: AppPaths,
     pub watcher: Watcher,
     pub services: WatcherServices,
+    pub details_source: Arc<dyn DetailsSource + Send + Sync>,
     pub login_item: Arc<dyn LoginItem + Send + Sync>,
     pub startup_error: Option<String>,
 }
@@ -35,8 +37,9 @@ pub fn configure() -> Result<App, AppError> {
         Err(error) => (Templates::default(), Some(error.to_string())),
     };
     let startup_error = settings_error.or(templates_error);
+    let sentry_client = Arc::new(SentryClient::new());
     let services = WatcherServices {
-        issue_source: Arc::new(SentryClient::new()),
+        issue_source: sentry_client.clone(),
         secret_store: Arc::new(Keychain::new()),
         notifier: Arc::new(DesktopNotifier::new("io.github.shibbirweb.bugbell")),
         launcher: Arc::new(TerminalLauncher::for_this_os()),
@@ -49,6 +52,7 @@ pub fn configure() -> Result<App, AppError> {
         paths,
         watcher,
         services,
+        details_source: sentry_client,
         login_item: Arc::new(SystemLoginItem),
         startup_error,
     })

@@ -90,6 +90,29 @@ The refresh button above an issue asks Sentry for that one issue again, for exam
 keeps a prompt you edited, notifies nothing and does not count as a check. **Open replay** opens the session replay of
 the issue's latest event in your browser, or says that it has none.
 
+### Issue details
+
+The right side of the Issue window has two tabs: **Prompt**, where you start Claude, and **Details**, with what Sentry's
+own page shows for the issue. Bugbell asks Sentry for it when you open the tab (Command-1 and Command-2 switch the tabs,
+Control on Windows and Linux).
+
+| Section | What it shows |
+|---|---|
+| **Overview** | Events over the last 24 hours and 30 days, first and last seen with their releases, and how the events spread over browsers, systems, environments, releases and other tags |
+| **Error** | Every exception of the chain with its stack trace. Your own code is open with its source lines, library frames are folded, and local variables unfold inside their frame |
+| **Breadcrumbs** | The steps before the error, newest last |
+| **Request** | Method, URL, query, body, headers and cookies |
+| **Affected user** | Id, name, email and IP address |
+| **Tags and contexts** | All tags, and the browser, system, device and other contexts |
+| **Activity** | Who did what and when, with comments and user feedback |
+| **Suspect commits**, **Attachments** | Authors and messages; names, types and sizes (nothing is downloaded) |
+
+**First**, **Older**, **Newer** and **Latest** step through the issue's events. Click a headline to fold a section. All
+text can be selected and copied, and it is only ever plain text: links in it do not open and images do not load.
+A section that cannot be loaded says why and has a **Try again**, and what your token may not read is named in one line.
+
+Details are read only, and they show what Sentry stored, so what your project's data scrubbing removed stays removed.
+
 ## Actions
 
 | Action | What Claude is asked to do |
@@ -328,6 +351,9 @@ prompts), and on Windows to `%APPDATA%\shibbirweb\bugbell\config\` (settings and
   hold personal data that your app wrote into it.
 - Other people's names and issues are only held in memory while the Issue window is open. When you open Claude for one of
   them, Bugbell saves its Sentry id and the prompt.
+- The Details tab shows more than a prompt ever gets: local variables, the affected user, headers, cookies and the request
+  body, as far as Sentry has them. All of it is held in memory for the issue on screen only. It is never written to a
+  file, logged, put into a prompt or returned over MCP. What you copy yourself goes to the clipboard.
 - Bugbell sends nothing anywhere else: no analytics, no telemetry.
 
 ## Building

@@ -64,7 +64,7 @@ fn read_time(sentry_time: Option<&str>) -> Option<Timestamp> {
     sentry_time?.parse().ok()
 }
 
-fn count_text(count: u64, singular: &str, plural: &str) -> String {
+pub fn count_text(count: u64, singular: &str, plural: &str) -> String {
     if count == 1 {
         return format!("1 {singular}");
     }

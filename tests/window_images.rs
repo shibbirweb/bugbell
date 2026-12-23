@@ -4,9 +4,16 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use app::actions::build_prompt::preview_event;
+use app::actions::load_issue_details::{DetailAnswer, DetailQuery, EventChoice};
 use app::config::settings::{ProjectMapping, Settings};
 use app::models::issue::{AppState, Assignee, Issue, IssueRecord, IssueStatus, Priority, SentryStatus};
-use app::testing::{FakeIssueSource, FakeLoginItem, FakeSecretStore, TempDir, sample_person, sample_team, ui_context};
+use app::services::sentry_details_json::{
+    parse_attachments, parse_event_details, parse_feedback, parse_issue_details, parse_suspect_commits,
+    parse_tag_spreads,
+};
+use app::testing::{
+    FakeDetailsSource, FakeIssueSource, FakeLoginItem, FakeSecretStore, TempDir, sample_person, sample_team, ui_context,
+};
 use app::ui::{UiContext, install, theme, unix_now, windows};
 use gpui_kit::component::ThemeMode;
 use gpui_kit::test::TestWindowExt as _;
@@ -19,7 +26,7 @@ fn main() {
     for theme_mode in [ThemeMode::Light, ThemeMode::Dark] {
         let render = |name: &str, issues: Vec<IssueRecord>, open: fn(&mut App), prepare: fn(&mut Window, &mut App)| {
             let image_path = image_folder.join(format!("{name}-{}.png", theme_mode.name()));
-            render_window(&image_path, theme_mode, issues, open, prepare);
+            render_window(&image_path, theme_mode, issues, open, &[prepare]);
         };
         render("settings", Vec::new(), windows::settings::open, |window, cx| {
             window.click("test-connection", cx);
@@ -104,6 +111,37 @@ fn main() {
                 window.click("issue-12", cx);
             },
         );
+        render("details", made_up_issues(), windows::issues::open, open_details);
+        render(
+            "details-small",
+            made_up_issues(),
+            windows::issues::open,
+            |window, cx| {
+                window.resize(size(px(920.), px(560.)));
+                window.bounds_changed(cx);
+                open_details(window, cx);
+            },
+        );
+        render(
+            "details-failed",
+            made_up_issues(),
+            windows::issues::open,
+            |window, cx| {
+                window.click("view-mine", cx);
+                window.click("issue-11", cx);
+                window.click("tab-details", cx);
+            },
+        );
+        let detail_images: [(&str, fn(&mut Window, &mut App)); 3] = [
+            ("details-error", scroll_to_error),
+            ("details-request", scroll_to_request),
+            ("details-activity", scroll_to_activity),
+        ];
+        for (name, prepare) in detail_images {
+            let image_path = image_folder.join(format!("{name}-{}.png", theme_mode.name()));
+            let steps = [open_details as fn(&mut Window, &mut App), prepare];
+            render_window(&image_path, theme_mode, made_up_issues(), windows::issues::open, &steps);
+        }
         render("issues-empty", Vec::new(), windows::issues::open, |_, _| {});
         render("templates", Vec::new(), windows::templates::open, |_, _| {});
         render(
@@ -132,6 +170,30 @@ fn main() {
             },
         );
     }
+}
+
+fn open_details(window: &mut Window, cx: &mut App) {
+    window.click("view-mine", cx);
+    window.click("issue-12", cx);
+    window.click("tab-details", cx);
+}
+
+fn scroll_to_error(window: &mut Window, cx: &mut App) {
+    window.click("section-overview", cx);
+    window.click("exception-0-libraries-1", cx);
+    window.click("exception-0-frame-0-variables", cx);
+}
+
+fn scroll_to_request(window: &mut Window, cx: &mut App) {
+    window.click("section-overview", cx);
+    window.click("section-error", cx);
+}
+
+fn scroll_to_activity(window: &mut Window, cx: &mut App) {
+    let to_the_end = ScrollDelta::Pixels(point(px(0.), px(-20_000.)));
+    // The rows get their real height only when they come into view.
+    window.scroll("issue-details", to_the_end, cx);
+    window.scroll("issue-details", to_the_end, cx);
 }
 
 fn use_stack_trace_template(cx: &mut App) {
@@ -315,6 +377,32 @@ fn made_up_sentry_issues() -> Vec<Issue> {
         .collect()
 }
 
+/// What Sentry answers for the details of the newest issue.
+fn made_up_details() -> FakeDetailsSource {
+    let event = parse_event_details(include_str!("fixtures/issue_details/event.json")).expect("the event");
+    let issue = parse_issue_details(include_str!("fixtures/issue_details/issue.json")).expect("the issue");
+    let tags = parse_tag_spreads(include_str!("fixtures/issue_details/tags.json")).expect("the tags");
+    let feedback = parse_feedback(include_str!("fixtures/issue_details/feedback.json")).expect("the feedback");
+    let attachments = parse_attachments(include_str!("fixtures/issue_details/attachments.json")).expect("attachments");
+    let commits = parse_suspect_commits(include_str!("fixtures/issue_details/commits.json")).expect("the commits");
+    let commits_query = DetailQuery::SuspectCommits {
+        event_id: event.id.as_deref().expect("an event id").to_string(),
+    };
+    let latest_event = DetailQuery::Event(EventChoice::Latest);
+    let details_source = FakeDetailsSource::default();
+    for (query, answer) in [
+        (DetailQuery::Issue, DetailAnswer::Issue(Box::new(issue))),
+        (latest_event, DetailAnswer::Event(Box::new(event))),
+        (DetailQuery::TagSpreads, DetailAnswer::TagSpreads(tags)),
+        (DetailQuery::Feedback, DetailAnswer::Feedback(feedback)),
+        (DetailQuery::Attachments, DetailAnswer::Attachments(attachments)),
+        (commits_query, DetailAnswer::SuspectCommits(commits)),
+    ] {
+        details_source.answer("12", query, Ok(answer));
+    }
+    details_source
+}
+
 fn save_issues(data_dir: &Path, records: Vec<IssueRecord>) {
     let issues = records
         .into_iter()
@@ -343,7 +431,7 @@ fn render_window(
     theme_mode: ThemeMode,
     issues: Vec<IssueRecord>,
     open: impl FnOnce(&mut App),
-    prepare: impl FnOnce(&mut Window, &mut App),
+    prepare_steps: &[fn(&mut Window, &mut App)],
 ) {
     let temp = TempDir::new("window-images");
     save_issues(temp.path(), issues);
@@ -371,13 +459,14 @@ fn render_window(
     let secret_store = Arc::new(FakeSecretStore {
         token: Mutex::new(Some("test-token".to_string())),
     });
-    let (context, _poll_commands) = ui_context(
+    let (mut context, _poll_commands) = ui_context(
         temp.path(),
         settings,
         issue_source,
         secret_store,
         Arc::new(FakeLoginItem::default()),
     );
+    context.details_source = Arc::new(made_up_details());
     cx.update(|cx| {
         install(context, cx);
         open(cx);
@@ -385,12 +474,14 @@ fn render_window(
     cx.run_until_parked();
     let window_handle: AnyWindowHandle = cx.update(|cx| cx.windows()[0]);
     cx.update(|cx| theme::apply(theme_mode, cx));
-    cx.update_window(window_handle, |_, window, cx| {
-        window.render_frame(cx);
-        prepare(window, cx);
-    })
-    .expect("the window is open");
-    cx.run_until_parked();
+    for prepare in prepare_steps {
+        cx.update_window(window_handle, |_, window, cx| {
+            window.render_frame(cx);
+            prepare(window, cx);
+        })
+        .expect("the window is open");
+        cx.run_until_parked();
+    }
     cx.update_window(window_handle, |_, window, cx| window.render_frame(cx))
         .expect("the window is open");
     let image = cx.capture_screenshot(window_handle).expect("render the window");

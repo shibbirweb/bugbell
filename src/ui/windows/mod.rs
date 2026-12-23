@@ -6,6 +6,7 @@ use gpui_kit::{
 use crate::ui::{UiContext, theme};
 
 mod badge;
+mod issue_details;
 pub mod issues;
 pub mod settings;
 mod sidebar;
@@ -49,6 +50,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(close_shortcut, CloseWindow, Some(WINDOW_CONTEXT)),
     ]);
     sidebar::bind_keys(cx);
+    issues::bind_keys(cx);
+    issue_details::bind_keys(cx);
 }
 
 /// Brings the window of this kind to the front, or opens it when there is none.

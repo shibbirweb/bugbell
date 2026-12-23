@@ -8,6 +8,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 
 use crate::actions::filter_issues::{AssigneeFilter, IssueListing, ListingScope, sentry_query};
+use crate::actions::load_issue_details::{DetailAnswer, DetailQuery};
 use crate::actions::watch_status::WatchStatus;
 use crate::config::paths::AppPaths;
 use crate::config::settings::Settings;
@@ -20,6 +21,7 @@ use crate::services::login_item::LoginItem;
 use crate::services::notifier::Notifier;
 use crate::services::opener::LinkOpener;
 use crate::services::sentry::{IssuePage, IssueSource};
+use crate::services::sentry_details::DetailsSource;
 use crate::services::terminal::Launcher;
 use crate::services::watcher::{Watcher, WatcherServices};
 use crate::support::errors::AppError;
@@ -191,6 +193,68 @@ fn is_listed(issue: &Issue, listing: &IssueListing) -> bool {
     }
 }
 
+/// Gives the first answer it has for the same issue and query, and records every request. A query it has no answer for is
+/// one Sentry has nothing for.
+#[derive(Default)]
+pub struct FakeDetailsSource {
+    pub answers: Mutex<Vec<FakeDetailAnswer>>,
+    pub requests: Mutex<Vec<(String, DetailQuery)>>,
+}
+
+pub struct FakeDetailAnswer {
+    issue_id: String,
+    query: DetailQuery,
+    answer: Result<DetailAnswer, AppError>,
+}
+
+impl FakeDetailsSource {
+    /// Replaces the answer from before.
+    pub fn answer(&self, issue_id: &str, query: DetailQuery, answer: Result<DetailAnswer, AppError>) {
+        let mut answers = self.answers.lock().expect("answers lock");
+        answers.retain(|known| known.issue_id != issue_id || known.query != query);
+        answers.push(FakeDetailAnswer {
+            issue_id: issue_id.to_string(),
+            query,
+            answer,
+        });
+    }
+
+    pub fn requested(&self) -> Vec<(String, DetailQuery)> {
+        self.requests.lock().expect("requests lock").clone()
+    }
+}
+
+impl DetailsSource for FakeDetailsSource {
+    fn fetch_details(
+        &self,
+        _settings: &Settings,
+        _token: &str,
+        issue_id: &str,
+        _project: &str,
+        query: &DetailQuery,
+    ) -> Result<DetailAnswer, AppError> {
+        self.requests
+            .lock()
+            .expect("requests lock")
+            .push((issue_id.to_string(), query.clone()));
+        let answers = self.answers.lock().expect("answers lock");
+        let known_answer = answers
+            .iter()
+            .find(|known| known.issue_id == issue_id && known.query == *query);
+        match known_answer {
+            Some(known) => known.answer.clone(),
+            None => match query {
+                DetailQuery::Issue => Err(AppError::SentryIssueNotFound),
+                DetailQuery::Event(_) => Err(AppError::SentryNoEvent),
+                DetailQuery::TagSpreads => Ok(DetailAnswer::TagSpreads(Vec::new())),
+                DetailQuery::Feedback => Ok(DetailAnswer::Feedback(Vec::new())),
+                DetailQuery::Attachments => Ok(DetailAnswer::Attachments(Vec::new())),
+                DetailQuery::SuspectCommits { .. } => Ok(DetailAnswer::SuspectCommits(Vec::new())),
+            },
+        }
+    }
+}
+
 /// Keeps the token in memory.
 #[derive(Default)]
 pub struct FakeSecretStore {
@@ -334,6 +398,7 @@ pub fn ui_context(
             data_dir: folder.to_path_buf(),
         },
         services: services.clone(),
+        details_source: Arc::new(FakeDetailsSource::default()),
         login_item,
         watcher: Watcher::new(folder.to_path_buf(), settings, services),
         poll_commands,

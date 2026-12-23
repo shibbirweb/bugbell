@@ -22,7 +22,7 @@ const steps = [
   },
   {
     title: "Pick an action",
-    text: "Choose what Claude should do: verify, reproduce, plan or fix. Edit the prompt before it goes.",
+    text: "Read the stack trace, the breadcrumbs and the rest of the issue in the Details tab. Then choose what Claude should do: verify, reproduce, plan or fix, and edit the prompt before it goes.",
     icon: ListChecks,
   },
   {

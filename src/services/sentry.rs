@@ -135,8 +135,8 @@ impl IssueSource for SentryClient {
     }
 }
 
-struct SentryAnswer {
-    body: String,
+pub(super) struct SentryAnswer {
+    pub(super) body: String,
     next_cursor: Option<String>,
 }
 
@@ -166,14 +166,36 @@ impl SentryClient {
         query: Vec<(&'static str, String)>,
         not_found: AppError,
     ) -> Result<SentryAnswer, AppError> {
+        self.get_below_organization(settings, token, &format!("issues/{path}"), query, not_found)
+    }
+
+    pub(super) fn get_below_organization(
+        &self,
+        settings: &Settings,
+        token: &str,
+        path: &str,
+        query: Vec<(&'static str, String)>,
+        not_found: AppError,
+    ) -> Result<SentryAnswer, AppError> {
         let org_slug = settings.org_slug.trim();
         if org_slug.is_empty() {
             return Err(AppError::MissingOrgSlug);
         }
+        let api_path = format!("organizations/{}/{path}", encode_path_segment(org_slug));
+        self.get_from_api(settings, token, &api_path, query, not_found)
+    }
+
+    pub(super) fn get_from_api(
+        &self,
+        settings: &Settings,
+        token: &str,
+        api_path: &str,
+        query: Vec<(&'static str, String)>,
+        not_found: AppError,
+    ) -> Result<SentryAnswer, AppError> {
         let request_url = format!(
-            "{}/api/0/organizations/{}/issues/{path}",
+            "{}/api/0/{api_path}",
             settings.sentry_base_url.trim().trim_end_matches('/'),
-            encode_path_segment(org_slug),
         );
         let mut request = self
             .agent
@@ -249,7 +271,7 @@ fn next_page_cursor(link_header: &str) -> Option<String> {
     None
 }
 
-fn encode_path_segment(segment: &str) -> String {
+pub(super) fn encode_path_segment(segment: &str) -> String {
     let mut encoded = String::new();
     for byte in segment.bytes() {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {

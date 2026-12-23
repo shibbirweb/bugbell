@@ -9,7 +9,7 @@ use gpui_kit::{
 use crate::ui::theme::SPACE_S;
 
 /// The key context of the list, so the arrow keys move through it and not through text fields.
-const LIST_CONTEXT: &str = "BugbellList";
+pub(super) const LIST_CONTEXT: &str = "BugbellList";
 
 gpui_kit::actions!(bugbell, [SelectPrevious, SelectNext]);
 

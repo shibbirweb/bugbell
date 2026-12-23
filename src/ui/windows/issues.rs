@@ -10,8 +10,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, ClipboardItem, Context, Entity, FocusHandle, FontWeight, Hsla, Image, ImageFormat, Role,
-    SharedString, Subscription, TestSupportExt as _, Window, div, img, px, size,
+    AnyElement, App, ClipboardItem, Context, Entity, FocusHandle, FontWeight, Hsla, Image, ImageFormat, KeyBinding,
+    Role, SharedString, Subscription, TestSupportExt as _, Window, div, img, px, size,
 };
 use jiff::tz::TimeZone;
 
@@ -34,11 +34,26 @@ use crate::support::action::Action;
 use crate::support::errors::AppError;
 use crate::ui::theme::{SPACE_L, SPACE_M, SPACE_S, SPACE_XL};
 use crate::ui::windows::badge::{accent_badge, badge};
+use crate::ui::windows::issue_details::{IssueDetailsPane, event_stepper};
 use crate::ui::windows::sidebar::{SelectNext, SelectPrevious, SidebarList, list_row, sidebar};
 use crate::ui::windows::status::{Status, Tone};
 use crate::ui::windows::text_editor::text_editor;
 use crate::ui::windows::{CloseWindow, WINDOW_CONTEXT, WindowKind, settings, show};
 use crate::ui::{UiContext, unix_now};
+
+gpui_kit::actions!(bugbell, [ShowPrompt, ShowDetails]);
+
+pub fn bind_keys(cx: &mut App) {
+    let (prompt_shortcut, details_shortcut) = if cfg!(target_os = "macos") {
+        ("cmd-1", "cmd-2")
+    } else {
+        ("ctrl-1", "ctrl-2")
+    };
+    cx.bind_keys([
+        KeyBinding::new(prompt_shortcut, ShowPrompt, Some(WINDOW_CONTEXT)),
+        KeyBinding::new(details_shortcut, ShowDetails, Some(WINDOW_CONTEXT)),
+    ]);
+}
 
 /// The issues on the left and, for the shown one, the prompt to start Claude Code with. Every button acts on
 /// `shown_issue`, never on a row number.
@@ -69,9 +84,18 @@ pub struct IssueWindow {
     refreshing_issues: HashSet<String>,
     refreshed_at: HashMap<String, i64>,
     note_text: Entity<InputState>,
+    tab: IssueTab,
+    details: Entity<IssueDetailsPane>,
     logo: Arc<Image>,
     status: Option<Status>,
     _subscriptions: Vec<Subscription>,
+}
+
+/// What the right side shows for the issue. The header and the start buttons stay for both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum IssueTab {
+    Prompt,
+    Details,
 }
 
 /// New and Mine come from the state file. Everyone and Resolved are read from Sentry, only when the user asks for them.
@@ -150,7 +174,9 @@ impl IssueWindow {
         let note_text = cx.new(|cx| {
             InputState::new(window, cx).placeholder("Optional, goes where the prompt says {note} or at its end")
         });
+        let details = cx.new(|cx| IssueDetailsPane::new(cx));
         let subscriptions = vec![
+            cx.observe(&details, |_, _, cx| cx.notify()),
             cx.subscribe_in(
                 &template_choice,
                 window,
@@ -202,6 +228,8 @@ impl IssueWindow {
             refreshing_issues: HashSet::new(),
             refreshed_at: HashMap::new(),
             note_text,
+            tab: IssueTab::Prompt,
+            details,
             logo: Arc::new(Image::from_bytes(ImageFormat::Png, logo_bytes.to_vec())),
             status: None,
             _subscriptions: subscriptions,
@@ -255,11 +283,39 @@ impl IssueWindow {
         self.is_replay_wanted = false;
         self.note_text.update(cx, |note, cx| note.set_value("", window, cx));
         self.refresh_prompt(window, cx);
+        self.follow_tab(window, cx);
         if self.shown_issue.is_none() {
             // The form is gone, and Escape works only while something in the window has the focus.
             self.issue_list.focus(window, cx);
         }
         cx.notify();
+    }
+
+    fn switch_tab(&mut self, tab: IssueTab, window: &mut Window, cx: &mut Context<Self>) {
+        if self.tab == tab || self.shown_issue.is_none() {
+            return;
+        }
+        self.tab = tab;
+        self.follow_tab(window, cx);
+        // What had the focus may be gone, and the arrow keys go on in the list.
+        self.issue_list.focus(window, cx);
+        cx.notify();
+    }
+
+    /// The details are loaded only while their tab is open, and forgotten when the user moves to another issue.
+    fn follow_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let shown_issue = self
+            .shown_issue
+            .as_ref()
+            .map(|shown_issue| (shown_issue.issue_id.clone(), shown_issue.record.project.clone()));
+        let tab = self.tab;
+        self.details.update(cx, |details, cx| match shown_issue {
+            Some((issue_id, project)) if tab == IssueTab::Details => {
+                details.show_issue(&issue_id, &project, window, cx);
+            }
+            Some((issue_id, _)) if details.is_about(&issue_id) => {}
+            _ => details.leave_issue(window, cx),
+        });
     }
 
     /// Replaces the prompt with the one the chosen template gives; edits made for another template are dropped. The
@@ -417,6 +473,7 @@ impl IssueWindow {
         }
         self.status = None;
         cx.notify();
+        self.details.update(cx, |details, cx| details.load(window, cx));
         let is_event_in_use = self.latest_events.event(&issue_id).is_some() || self.needs_event(cx);
         if is_event_in_use && self.latest_events.start_loading_again(&issue_id) {
             self.request_event(issue_id.clone(), window, cx);
@@ -976,7 +1033,14 @@ impl IssueWindow {
         view: IssueView,
         cx: &mut Context<Self>,
     ) -> Button {
-        let is_current = self.view == view;
+        self.render_switch_button(button_id, label, self.view == view, cx)
+            .flex_auto()
+            .px(px(4.))
+            .on_click(cx.listener(move |this, _, window, cx| this.switch_view(view, window, cx)))
+    }
+
+    /// One part of a switch between views or tabs.
+    fn render_switch_button(&self, button_id: &'static str, label: &'static str, is_current: bool, cx: &App) -> Button {
         let current_color = if cx.theme().is_dark() {
             cx.theme().button_hover
         } else {
@@ -986,11 +1050,8 @@ impl IssueWindow {
             .ghost()
             .small()
             .label(label)
-            .flex_auto()
-            .px(px(4.))
             .aria_selected(is_current)
             .when(is_current, |button| button.bg(current_color).shadow_xs())
-            .on_click(cx.listener(move |this, _, window, cx| this.switch_view(view, window, cx)))
     }
 
     fn render_row(&self, issue: &ListedIssue, now: i64, cx: &mut Context<Self>) -> AnyElement {
@@ -1245,6 +1306,52 @@ impl IssueWindow {
         )
     }
 
+    fn render_issue(&self, issue: &ListedIssue, cx: &mut Context<Self>) -> impl IntoElement {
+        v_flex()
+            .flex_1()
+            .min_h_0()
+            .px(SPACE_XL)
+            .pt(SPACE_XL)
+            .pb(if self.tab == IssueTab::Prompt { SPACE_XL } else { px(0.) })
+            .gap(SPACE_M)
+            .child(self.render_header(issue, cx))
+            .child(self.render_tabs(cx))
+            .child(match self.tab {
+                IssueTab::Prompt => self.render_form(issue, cx).into_any_element(),
+                IssueTab::Details => div().flex_1().min_h_0().child(self.details.clone()).into_any_element(),
+            })
+    }
+
+    fn render_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        h_flex()
+            .flex_shrink_0()
+            .justify_between()
+            .child(
+                h_flex()
+                    .p(px(2.))
+                    .gap(px(2.))
+                    .rounded(cx.theme().radius)
+                    .bg(cx.theme().foreground.opacity(0.08))
+                    .child(
+                        self.render_switch_button("tab-prompt", "Prompt", self.tab == IssueTab::Prompt, cx)
+                            .tooltip_with_action("The prompt for Claude", &ShowPrompt, Some(WINDOW_CONTEXT))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.switch_tab(IssueTab::Prompt, window, cx);
+                            })),
+                    )
+                    .child(
+                        self.render_switch_button("tab-details", "Details", self.tab == IssueTab::Details, cx)
+                            .tooltip_with_action("Everything Sentry has", &ShowDetails, Some(WINDOW_CONTEXT))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.switch_tab(IssueTab::Details, window, cx);
+                            })),
+                    ),
+            )
+            .when(self.tab == IssueTab::Details, |tabs| {
+                tabs.child(event_stepper(&self.details, cx))
+            })
+    }
+
     fn render_form(&self, issue: &ListedIssue, cx: &mut Context<Self>) -> impl IntoElement {
         let is_event_loading = self.latest_events.is_loading(&issue.issue_id) && self.needs_event(cx);
         let prompt_hint = if is_event_loading {
@@ -1255,55 +1362,44 @@ impl IssueWindow {
         v_flex()
             .flex_1()
             .min_h_0()
-            .p(SPACE_XL)
-            .gap(SPACE_L)
-            .child(self.render_header(issue, cx))
+            .gap(SPACE_M)
             .child(
-                v_flex()
-                    .flex_1()
-                    .min_h_0()
+                h_flex()
+                    .flex_shrink_0()
                     .gap(SPACE_M)
-                    .pt(SPACE_L)
-                    .border_t_1()
-                    .border_color(cx.theme().border)
+                    .child(div().w(px(52.)).text_sm().child("Action"))
                     .child(
-                        h_flex()
-                            .flex_shrink_0()
-                            .gap(SPACE_M)
-                            .child(div().w(px(52.)).text_sm().child("Action"))
-                            .child(
-                                div().w(px(280.)).child(
-                                    Select::new(&self.template_choice)
-                                        .id("action")
-                                        .accessibility_label("Action"),
-                                ),
-                            )
-                            .child(
-                                div()
-                                    .id("prompt-hint")
-                                    .test_support()
-                                    .role(Role::Status)
-                                    .aria_label(prompt_hint)
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_sm()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child(prompt_hint),
-                            ),
+                        div().w(px(280.)).child(
+                            Select::new(&self.template_choice)
+                                .id("action")
+                                .accessibility_label("Action"),
+                        ),
                     )
-                    .child(text_editor(&self.prompt_text, "Prompt", cx))
                     .child(
-                        h_flex()
-                            .flex_shrink_0()
-                            .gap(SPACE_M)
-                            .child(div().w(px(52.)).text_sm().child("Note"))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(Input::new(&self.note_text).id("note").aria_label("Note")),
-                            ),
+                        div()
+                            .id("prompt-hint")
+                            .test_support()
+                            .role(Role::Status)
+                            .aria_label(prompt_hint)
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(prompt_hint),
+                    ),
+            )
+            .child(text_editor(&self.prompt_text, "Prompt", cx))
+            .child(
+                h_flex()
+                    .flex_shrink_0()
+                    .gap(SPACE_M)
+                    .child(div().w(px(52.)).text_sm().child("Note"))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(Input::new(&self.note_text).id("note").aria_label("Note")),
                     ),
             )
     }
@@ -1387,6 +1483,8 @@ impl Render for IssueWindow {
             .on_action(|_: &CloseWindow, window, _| window.remove_window())
             .on_action(cx.listener(Self::select_next))
             .on_action(cx.listener(Self::select_previous))
+            .on_action(cx.listener(|this, _: &ShowPrompt, window, cx| this.switch_tab(IssueTab::Prompt, window, cx)))
+            .on_action(cx.listener(|this, _: &ShowDetails, window, cx| this.switch_tab(IssueTab::Details, window, cx)))
             .bg(cx.theme().group_box)
             .text_color(cx.theme().foreground)
             .child(self.render_sidebar(cx))
@@ -1396,7 +1494,7 @@ impl Render for IssueWindow {
                     .min_w_0()
                     .h_full()
                     .child(match shown_issue {
-                        Some(shown_issue) => self.render_form(shown_issue, cx).into_any_element(),
+                        Some(shown_issue) => self.render_issue(shown_issue, cx).into_any_element(),
                         None => self.render_empty(cx).into_any_element(),
                     })
                     .child(self.render_footer(shown_issue, cx)),

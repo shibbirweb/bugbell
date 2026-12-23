@@ -5,6 +5,7 @@ use std::sync::Arc;
 use crate::actions::build_prompt::render_for_editing;
 use crate::actions::filter_issues::IssueListing;
 use crate::actions::list_sentry_issues::{ListedIssue, sentry_issue};
+use crate::actions::load_issue_details::{DetailAnswer, DetailQuery};
 use crate::actions::reconcile_assignments::reconcile;
 use crate::actions::take_issue_action::{
     IssueActionPlan, find_repo_path, plan_issue_action, plan_launch, preview_prompt,
@@ -18,6 +19,7 @@ use crate::services::keychain::SecretStore;
 use crate::services::notifier::Notifier;
 use crate::services::opener::LinkOpener;
 use crate::services::sentry::{IssuePage, IssueSource};
+use crate::services::sentry_details::DetailsSource;
 use crate::services::terminal::{Launcher, write_prompt_file};
 use crate::support::action::Action;
 use crate::support::errors::AppError;
@@ -401,6 +403,19 @@ pub fn fetch_latest_event(
 ) -> Result<Event, AppError> {
     let token = token_when_set_up(secret_store, settings)?;
     issue_source.fetch_latest_event(settings, &token, issue_id)
+}
+
+/// Reads the token and fetches one part of what the Details tab shows. It is never saved.
+pub fn fetch_details(
+    details_source: &dyn DetailsSource,
+    secret_store: &dyn SecretStore,
+    settings: &Settings,
+    issue_id: &str,
+    project: &str,
+    query: &DetailQuery,
+) -> Result<DetailAnswer, AppError> {
+    let token = token_when_set_up(secret_store, settings)?;
+    details_source.fetch_details(settings, &token, issue_id, project, query)
 }
 
 fn token_when_set_up(secret_store: &dyn SecretStore, settings: &Settings) -> Result<String, AppError> {
