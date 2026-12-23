@@ -296,8 +296,11 @@ prompt itself, because Windows could run parts of the text as commands.
 
 ### Linux
 
-Unpack the file and follow `INSTALL.txt` in it. Bugbell needs a system as new as Ubuntu 22.04 or Debian 12, X11 or
-Wayland, a graphics driver with Vulkan or OpenGL, and a Secret Service such as GNOME Keyring or KWallet for the token.
+Unpack the file and follow `INSTALL.txt` in it. Bugbell needs X11 or Wayland, a graphics driver with Vulkan or OpenGL,
+and a Secret Service such as GNOME Keyring or KWallet for the token. It starts on systems as new as Ubuntu 22.04 or
+Debian 12, but **on Ubuntu 22.04 its windows stayed black in our automatic test**, while they draw correctly on the
+newest Ubuntu. Whether that also happens on a real computer with a graphics card is not known yet, so use a recent
+system for now.
 
 Its icon shows in the tray of KDE Plasma and of other desktops that support StatusNotifierItem. GNOME needs the
 [AppIndicator and KStatusNotifierItem Support](https://extensions.gnome.org/extension/615/appindicator-support/)
