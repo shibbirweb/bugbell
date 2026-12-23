@@ -24,7 +24,28 @@ integration, webhook or admin rights: your own personal token is enough.
 ## How it looks
 
 The bell sits in the menu bar and shows how many new issues wait for you (above). It follows the light and dark menu
-bar. A screenshot of the windows comes with the first release.
+bar, and the windows follow your system's light or dark mode. The issues in these pictures are made up.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="resources/readme/issues-dark.png">
+    <img src="resources/readme/issues-light.png" width="800" alt="The Issue window: the assigned issues on the left, and on the right the prompt for the selected one with the buttons that start Claude Code">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="resources/readme/templates-dark.png">
+    <img src="resources/readme/templates-light.png" width="800" alt="The Prompt templates window: the template text, the variables it can use and a preview with a sample issue">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="resources/readme/settings-dark.png">
+    <img src="resources/readme/settings-light.png" width="800" alt="The Settings window: Sentry, checking, Claude, projects and start at login">
+  </picture>
+</p>
 
 ## How it works
 
