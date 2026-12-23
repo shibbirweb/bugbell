@@ -1,6 +1,7 @@
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyWindowHandle, App, Entity, KeyBinding, Pixels, Size, TitlebarOptions, Window, WindowBounds, WindowOptions,
+    AnyWindowHandle, App, Bounds, Entity, KeyBinding, Pixels, Size, TitlebarOptions, Window, WindowBounds,
+    WindowOptions, point, px, size,
 };
 
 use crate::ui::{UiContext, theme};
@@ -81,7 +82,7 @@ fn show<V: Render>(
     }
     set_slot(window_kind, Some(WindowSlot::Opening), cx);
     let options = WindowOptions {
-        window_bounds: Some(WindowBounds::centered(None, window_size, cx)),
+        window_bounds: Some(centered_on_screen(window_size, cx)),
         window_min_size: Some(minimum_size),
         titlebar: Some(TitlebarOptions {
             title: Some(window_kind.title().into()),
@@ -110,6 +111,28 @@ fn show<V: Render>(
         cx.update(|cx| set_slot(window_kind, window_slot, cx));
     })
     .detach();
+}
+
+/// Only macOS moves a window that is taller than the screen, so elsewhere the title bar could be out of reach.
+fn centered_on_screen(window_size: Size<Pixels>, cx: &App) -> WindowBounds {
+    let display = cx.primary_display().filter(|_| !cfg!(target_os = "macos"));
+    let Some(display) = display else {
+        return WindowBounds::centered(None, window_size, cx);
+    };
+    let usable = display.visible_bounds();
+    let title_bar_height = px(40.);
+    let fitting_size = size(
+        window_size.width.min(usable.size.width),
+        window_size.height.min(usable.size.height - title_bar_height),
+    );
+    let origin = point(
+        usable.origin.x + (usable.size.width - fitting_size.width) / 2.,
+        usable.origin.y + (usable.size.height - fitting_size.height + title_bar_height) / 2.,
+    );
+    WindowBounds::Windowed(Bounds {
+        origin,
+        size: fitting_size,
+    })
 }
 
 #[cfg(target_os = "linux")]

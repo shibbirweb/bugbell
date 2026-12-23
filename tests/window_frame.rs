@@ -7,7 +7,7 @@ use app::config::settings::Settings;
 use app::testing::{FakeIssueSource, FakeLoginItem, FakeSecretStore, TempDir, ui_context};
 use app::ui::{install, windows};
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{Decorations, TestAppContext, Tiling};
+use gpui_kit::{AppContext as _, Decorations, TestAppContext, Tiling};
 
 #[gpui_kit::test]
 fn a_window_draws_its_title_bar_only_when_the_desktop_does_not(cx: &mut TestAppContext) {

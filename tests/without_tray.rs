@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use app::testing::{FakeIssueSource, FakeLoginItem, FakeSecretStore, TempDir, ui_context};
 use app::ui::{install, run_without_tray, windows};
-use gpui_kit::TestAppContext;
 use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{AppContext as _, TestAppContext};
 
 fn start(temp: &TempDir, cx: &mut TestAppContext) {
     let (context, _) = ui_context(
