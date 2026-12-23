@@ -6,6 +6,8 @@ Add a line under `## [Unreleased]` with every user-visible change, in `### Featu
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-23
+
 ### Features
 
 - Menu bar (tray) app for macOS with a native UI drawn with GPUI, no Dock icon and an optional start at login.

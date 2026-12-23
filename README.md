@@ -258,11 +258,11 @@ Download the file for your computer from the
 
 | Your computer | File |
 |---|---|
-| Mac with Apple Silicon | `Bugbell-0.0.0-macos-arm64.zip` |
-| Mac with Intel | `Bugbell-0.0.0-macos-x86_64.zip` |
-| Either Mac (a larger download) | `Bugbell-0.0.0-macos-universal.zip` |
-| Windows, 64-bit (preview) | `Bugbell-0.0.0-windows-x86_64.zip` |
-| Linux, 64-bit (preview) | `Bugbell-0.0.0-linux-x86_64.tar.gz` |
+| Mac with Apple Silicon | `Bugbell-0.1.0-macos-arm64.zip` |
+| Mac with Intel | `Bugbell-0.1.0-macos-x86_64.zip` |
+| Either Mac (a larger download) | `Bugbell-0.1.0-macos-universal.zip` |
+| Windows, 64-bit (preview) | `Bugbell-0.1.0-windows-x86_64.zip` |
+| Linux, 64-bit (preview) | `Bugbell-0.1.0-linux-x86_64.tar.gz` |
 
 **Windows and Linux are a preview.** They are built, tested and started automatically for every change, but nobody has
 used them by hand yet. Please [report](https://github.com/shibbirweb/bugbell/issues) what does not work. One thing is known: starting Bugbell a second
