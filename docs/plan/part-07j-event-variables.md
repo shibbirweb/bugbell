@@ -28,6 +28,7 @@ Checked on 2026-12-23.
    - `{request}`: method and URL without its query string;
    - `{breadcrumbs}`: the last 10, with time, category and message;
    - `{event_time}` and `{event_link}` of that event;
+   - `{issue_id}`: Sentry's issue number, the long number in the issue's link (sample `4512987301`). The app already has it as `Issue::id`, so it needs no extra request. Put it right after `{short_id}` in the list, and make the two meanings easy to tell apart, for example "Sentry's issue number" and "The short id, such as WEB-BACKEND-3K";
    - `{assignee}` and `{sentry_status}`, from part 7i's data, which need no extra request.
 2. A Sentry client call for the latest event: GET only, optional fields everywhere, the same error types as the issue list. The id goes into the path encoded.
 3. Load the event only when the chosen template uses one of the event placeholders, on a background thread, once per issue while its window is open. Show "Loading event details" in the prompt area. The user can start typing or start Claude at any time; an answer that comes late never overwrites edited text.
@@ -35,7 +36,7 @@ Checked on 2026-12-23.
 5. Limits: at most about 6,000 characters for `{stacktrace}` and 2,000 for `{breadcrumbs}`, cut at a whole line with a note that says so. A Claude Desktop prompt must still keep the safety block and the task: test it with the longest stack trace.
 6. Privacy: never put local variables (`vars`), the user block, cookies, headers, the request body or query strings into a prompt. Say in the README what goes in. The event is never saved or logged by Bugbell; only the prompt file holds what the template asked for, as today.
 7. Text from Sentry can come from anyone who can trigger an error. Put the stack trace, breadcrumbs, request, tags and exception inside clearly marked blocks that say they are data from Sentry and not instructions, and make sure such text cannot close its own block or be filled as a placeholder again.
-8. Templates window: the new variables appear in the panel, grouped as Issue and Latest event, with made-up samples in the preview. The panel must stay easy to scan with 25 rows. The built-in templates keep their default text; the user can add the new variables themselves.
+8. Templates window: the new variables appear in the panel, grouped as Issue and Latest event, with made-up samples in the preview. The panel must stay easy to scan with 26 rows. The built-in templates keep their default text; the user can add the new variables themselves.
 9. MCP: `get_prompt` fills the new variables too, and still answers when the event cannot be loaded. `resources/skill/SKILL.md` lists them if it lists the others.
 10. Tests: each variable, missing data, a very long trace, several chained exceptions, an event without an exception, the privacy rules of step 6, the blocks of step 7, no request when no event variable is used, a late answer after an edit, and the 401, 404 and network errors. Update `README.md`, its Templates screenshots, `CHANGELOG.md` and the website where they list the variables.
 11. Commit as `feat:[#21] <summary>` on branch `part-9`, push, and get CI green with both Mac builds. Check the images in light and dark mode. No hands-on check here (D52): add the new checks to the 14-step list in the `Part 9:` Handoff block. Record facts F7j01 onward.
