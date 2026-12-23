@@ -367,6 +367,14 @@ Part 9: (2026-12-23, not done: steps 1 to 4 done; the full test is paused at its
      - First seen and Last seen: hold the pointer over them for the full date and time, in local time.
      - After Everyone and Resolved were used, Check now changes neither the count nor sends a notification for them, and `state.json` holds no other person's name.
      - Start in terminal for someone else's issue, only if the user wants it: it shows Opened, and `opened_elsewhere` in `state.json` has its id.
+     From part 7k, at the same step:
+     - One real issue side by side with its page on the Sentry site: overview numbers, both charts, every exception and frame, breadcrumbs, request, user, tags, contexts and activity say the same. Note what the site shows and Bugbell does not.
+     - The spread of the tags, the attachments and the suspect commits load with the present token (F7k01, F7k02 are not tried on the real Sentry); what it may not read is named in one line at the end.
+     - First, Older, Newer and Latest, on an issue with several events; Copy for the event id.
+     - Details at the smallest size, in light and dark; a long stack trace and a large request body scroll without a pause, also with Show all.
+     - Select text with the mouse across lines, copy it with Command-C; Copy stack trace.
+     - Command-1 and Command-2, the arrow keys after a click into the details, Page Up and Page Down there; an edited prompt is still there after a look at Details.
+     - After Details was used: `state.json` and `prompts/` hold nothing of it.
   8. Issue window: choose an action, type and paste in the prompt, add a note, Copy prompt, Open in Sentry; Check now leaves the text alone.
   9. Real issue, the user picks it: Later, and it returns after the snooze (set to 1 minute for this).
   10. Real issue, the user picks it: Ignore; the count follows and it stays away after Check now.
@@ -378,6 +386,14 @@ Part 9: (2026-12-23, not done: steps 1 to 4 done; the full test is paused at its
 - Decisions: D53. Facts F901 to F906. Checks C01 to C10.
 - Files: `.github/workflows/{ci,release}.yml`, `README.md`, `AGENTS.md`, `THIRD_PARTY_NOTICES.md`, `website/src/` (five files). Plan: `README.md`, `facts.md`, `checks.md`, uncommitted for the advisor. No local Rust build.
 - Open questions: should the arm64 build also move to the Intel runner (cross-compiled)? A release otherwise waits for the same scarce arm64 runner, which was lost three times on this day (`main` once, `part-9` twice). Asked, not answered yet.
+
+Part 7k: (2026-12-23, not done: steps 1 to 11 written, step 12 waits for CI)
+- State: uncommitted in `worktrees/part-7k`, on `35da20f`, never compiled yet. Commit message: `feat:[#22] show everything Sentry has about an issue in a Details tab`. The branch needs part 7j's fix for `to_zoned` in `src/actions/describe_issue.rs` to compile.
+- How it works: `src/actions/load_issue_details.rs` says what to ask and takes the answers, `src/services/sentry_details.rs` sends the requests, `sentry_details_json.rs` reads them, `src/actions/detail_rows.rs` turns what is loaded into small rows, and `src/ui/windows/issue_details.rs` draws only the rows in view. In `issues.rs` only the tabs are new. The requests: the issue, its latest event, the tags and the attachments at once; the feedback when the issue says there may be some; the suspect commits once, after the first event.
+- Private by build: the details have their own types and their own trait (`DetailsSource`), held by `UiContext` only, so neither the prompts nor the MCP server can reach them. Only the issue on screen is held.
+- What Sentry's page shows and Bugbell does not: the replay and attachments themselves (names only), the trace and span view, profiles, logs, similar and merged issues, the grouping details, Seer's analysis, ownership rules, linked tickets beyond their names, activity older than the last 100 entries, more than the top 10 values of a tag, and only the first page of attachments and feedback. Nothing can be changed (D2, D61).
+- Facts F7k01 to F7k04. New checks are under step 7 of the list in `Part 9:`.
+- Left: CI, the look at the window images, one new README picture from them, sizes.
 
 Part 7i: (2026-12-23, done; no hands-on check, D52)
 - Done: steps 1 to 10. Branch `part-9`, head `006e3e5`, three commits on `b7b56e4` (`f2f4173` pushed from the part session with the user's approval, `0e5a93e` and `006e3e5` by the advisor, D65), not merged. CI run 51361780070 is green at the head: fmt, clippy, 327 tests, the window images, and both Mac builds (F7i05).
