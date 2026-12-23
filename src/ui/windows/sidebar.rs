@@ -2,14 +2,16 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{ActiveTheme as _, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, ClickEvent, Div, ElementId, FocusHandle, KeyBinding, Role, ScrollHandle, SharedString,
+    AnyElement, App, ClickEvent, Div, ElementId, FocusHandle, KeyBinding, Pixels, Role, ScrollHandle, SharedString,
     TestSupportExt as _, Window, div, px, transparent_black,
 };
 
 use crate::ui::theme::SPACE_S;
 
 /// The key context of the list, so the arrow keys move through it and not through text fields.
-const LIST_CONTEXT: &str = "BugbellList";
+pub(super) const LIST_CONTEXT: &str = "BugbellList";
+
+pub const SIDEBAR_WIDTH: Pixels = px(288.);
 
 gpui_kit::actions!(bugbell, [SelectPrevious, SelectNext]);
 
@@ -23,7 +25,7 @@ pub fn bind_keys(cx: &mut App) {
 /// The column on the left of a window.
 pub fn sidebar(cx: &App) -> Div {
     v_flex()
-        .w(px(288.))
+        .w(SIDEBAR_WIDTH)
         .h_full()
         .flex_shrink_0()
         .bg(cx.theme().sidebar)

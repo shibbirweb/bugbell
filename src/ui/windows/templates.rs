@@ -9,6 +9,7 @@ use gpui_kit::{
     TestSupportExt as _, Window, div, px, relative, size,
 };
 
+use crate::actions::build_prompt::PlaceholderGroup;
 use crate::actions::template_form::{VariableRow, placeholder_warning, preview_template, variable_rows};
 use crate::config::templates::{PromptTemplate, Templates};
 use crate::support::errors::AppError;
@@ -395,7 +396,12 @@ impl TemplatesWindow {
 
     fn render_variables(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let mut rows = Vec::new();
+        let mut shown_group: Option<PlaceholderGroup> = None;
         for (row_position, variable) in self.variables.iter().enumerate() {
+            if shown_group != Some(variable.group) {
+                shown_group = Some(variable.group);
+                rows.push(render_variable_group(variable.group, cx));
+            }
             rows.push(self.render_variable(row_position, variable, cx));
         }
         v_flex()
@@ -535,6 +541,25 @@ impl Render for TemplatesWindow {
                     .child(self.render_footer(cx)),
             )
     }
+}
+
+/// The line above a group's variables.
+fn render_variable_group(group: PlaceholderGroup, cx: &App) -> AnyElement {
+    let hint = match group {
+        PlaceholderGroup::Issue => "",
+        PlaceholderGroup::LatestEvent => "loaded from Sentry when a template uses it",
+    };
+    h_flex()
+        .flex_shrink_0()
+        .gap(SPACE_S)
+        .px(SPACE_S)
+        .pt(SPACE_S)
+        .pb(px(3.))
+        .text_xs()
+        .text_color(cx.theme().muted_foreground)
+        .child(div().font_weight(FontWeight::SEMIBOLD).child(group.label()))
+        .child(div().min_w_0().truncate().child(hint))
+        .into_any_element()
 }
 
 fn heading(title: &'static str) -> Div {

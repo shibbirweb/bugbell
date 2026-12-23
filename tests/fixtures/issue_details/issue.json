@@ -1,0 +1,321 @@
+{
+  "id": "12",
+  "shortId": "WEB-BACKEND-3K",
+  "count": "1284",
+  "userCount": 312,
+  "firstSeen": "2026-11-26T09:12:00Z",
+  "lastSeen": "2026-12-23T14:41:55Z",
+  "firstRelease": {
+    "version": "web-backend@2.11.0"
+  },
+  "lastRelease": {
+    "version": "web-backend@2.14.0"
+  },
+  "stats": {
+    "24h": [
+      [
+        1797955200,
+        4
+      ],
+      [
+        1797958800,
+        6
+      ],
+      [
+        1797962400,
+        3
+      ],
+      [
+        1797966000,
+        8
+      ],
+      [
+        1797969600,
+        12
+      ],
+      [
+        1797973200,
+        9
+      ],
+      [
+        1797976800,
+        5
+      ],
+      [
+        1797980400,
+        2
+      ],
+      [
+        1797984000,
+        1
+      ],
+      [
+        1797987600,
+        0
+      ],
+      [
+        1797991200,
+        3
+      ],
+      [
+        1797994800,
+        7
+      ],
+      [
+        1797998400,
+        14
+      ],
+      [
+        1798002000,
+        22
+      ],
+      [
+        1798005600,
+        31
+      ],
+      [
+        1798009200,
+        44
+      ],
+      [
+        1798012800,
+        38
+      ],
+      [
+        1798016400,
+        29
+      ],
+      [
+        1798020000,
+        41
+      ],
+      [
+        1798023600,
+        52
+      ],
+      [
+        1798027200,
+        47
+      ],
+      [
+        1798030800,
+        36
+      ],
+      [
+        1798034400,
+        28
+      ],
+      [
+        1798038000,
+        19
+      ]
+    ],
+    "30d": [
+      [
+        1795449600,
+        0
+      ],
+      [
+        1795536000,
+        0
+      ],
+      [
+        1795622400,
+        0
+      ],
+      [
+        1795708800,
+        12
+      ],
+      [
+        1795795200,
+        18
+      ],
+      [
+        1795881600,
+        25
+      ],
+      [
+        1795968000,
+        20
+      ],
+      [
+        1796054400,
+        31
+      ],
+      [
+        1796140800,
+        28
+      ],
+      [
+        1796227200,
+        40
+      ],
+      [
+        1796313600,
+        36
+      ],
+      [
+        1796400000,
+        22
+      ],
+      [
+        1796486400,
+        30
+      ],
+      [
+        1796572800,
+        48
+      ],
+      [
+        1796659200,
+        55
+      ],
+      [
+        1796745600,
+        61
+      ],
+      [
+        1796832000,
+        43
+      ],
+      [
+        1796918400,
+        39
+      ],
+      [
+        1797004800,
+        52
+      ],
+      [
+        1797091200,
+        70
+      ],
+      [
+        1797177600,
+        66
+      ],
+      [
+        1797264000,
+        58
+      ],
+      [
+        1797350400,
+        81
+      ],
+      [
+        1797436800,
+        77
+      ],
+      [
+        1797523200,
+        69
+      ],
+      [
+        1797609600,
+        90
+      ],
+      [
+        1797696000,
+        112
+      ],
+      [
+        1797782400,
+        104
+      ],
+      [
+        1797868800,
+        130
+      ],
+      [
+        1797955200,
+        118
+      ]
+    ]
+  },
+  "culprit": "POST /checkout",
+  "platform": "node",
+  "issueType": "error",
+  "issueCategory": "error",
+  "substatus": "escalating",
+  "statusDetails": {},
+  "userReportCount": 1,
+  "numComments": 1,
+  "annotations": [],
+  "participants": [
+    {
+      "id": "ada",
+      "name": "Ada Example",
+      "email": "ada.example@example.com"
+    },
+    {
+      "id": "robin",
+      "name": "Robin Vale",
+      "email": "robin.vale@example.com"
+    }
+  ],
+  "seenBy": [
+    {
+      "id": "ada",
+      "name": "Ada Example",
+      "email": "ada.example@example.com"
+    }
+  ],
+  "activity": [
+    {
+      "id": "4",
+      "type": "note",
+      "user": {
+        "id": "robin",
+        "name": "Robin Vale",
+        "email": "robin.vale@example.com"
+      },
+      "dateCreated": "2026-12-22T10:05:00Z",
+      "data": {
+        "text": "Only happens when the cart expired before checkout."
+      }
+    },
+    {
+      "id": "3",
+      "type": "assigned",
+      "user": {
+        "id": "robin",
+        "name": "Robin Vale",
+        "email": "robin.vale@example.com"
+      },
+      "dateCreated": "2026-12-22T10:01:00Z",
+      "data": {
+        "assigneeType": "user",
+        "assigneeEmail": "ada.example@example.com",
+        "assignee": "ada"
+      }
+    },
+    {
+      "id": "2",
+      "type": "set_regression",
+      "user": null,
+      "dateCreated": "2026-12-20T07:30:00Z",
+      "data": {
+        "version": "web-backend@2.14.0"
+      }
+    },
+    {
+      "id": "1",
+      "type": "set_resolved",
+      "user": {
+        "id": "ada",
+        "name": "Ada Example",
+        "email": "ada.example@example.com"
+      },
+      "dateCreated": "2026-12-10T15:00:00Z",
+      "data": {}
+    },
+    {
+      "id": "0",
+      "type": "first_seen",
+      "user": null,
+      "dateCreated": "2026-11-26T09:12:00Z",
+      "data": {}
+    }
+  ]
+}

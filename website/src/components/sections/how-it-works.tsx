@@ -17,17 +17,17 @@ const steps = [
   },
   {
     title: "Notified",
-    text: "A quiet notification and a count in the menu bar. Nothing pops up over your work until you click.",
+    text: "A quiet notification says why the issue matters: new, came back or getting worse. A click opens it. No window opens by itself, and quiet hours keep it silent.",
     icon: Bell,
   },
   {
     title: "Pick an action",
-    text: "Choose what Claude should do: verify, reproduce, plan or fix. Edit the prompt before it goes.",
+    text: "Find the issue with the search and the filters, then read the stack trace, the breadcrumbs and the rest of the issue in the Details tab. Choose what Claude should do: verify, reproduce, plan or fix, and edit the prompt before it goes.",
     icon: ListChecks,
   },
   {
     title: "Claude starts in the right repo",
-    text: "A terminal opens in the folder you mapped to that Sentry project, with Claude Code and your prompt.",
+    text: "A terminal opens in the folder you mapped to that Sentry project, with Claude Code and your prompt. Or it opens in Claude Desktop, if you prefer.",
     icon: SquareTerminal,
   },
 ];

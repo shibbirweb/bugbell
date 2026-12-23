@@ -65,6 +65,7 @@ pub fn apply(theme_mode: ThemeMode, cx: &mut App) {
             theme.danger = color(0xC62A2F);
             theme.success = color(0x18794E);
             theme.warning = color(0x9A5B00);
+            theme.info = color(0x0E667A);
         }
     });
 }

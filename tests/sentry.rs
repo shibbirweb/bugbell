@@ -3,9 +3,14 @@ use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
-use app::config::settings::Settings;
-use app::services::sentry::{IssueSource, SentryClient};
+use app::actions::describe_issue::clock_time;
+use app::actions::filter_issues::{AssigneeFilter, FilterField, IssueFilters, IssueListing, ListingScope};
+use app::actions::sort_issues::IssueSort;
+use app::config::settings::{ProjectMapping, Settings};
+use app::models::issue::{AssigneeKind, Priority, SentryStatus, Substatus};
+use app::services::sentry::{IssuePage, IssueSource, SentryClient};
 use app::support::errors::AppError;
+use jiff::tz::TimeZone;
 
 #[test]
 fn one_page_sends_the_documented_request_and_maps_every_field() {
@@ -310,6 +315,478 @@ const FULL_ISSUE_PAGE: &str = r#"[
   }
 ]"#;
 
+#[test]
+fn everyone_asks_for_one_page_of_the_mapped_projects() {
+    let server = MockSentry::start(vec![CannedResponse::json(
+        200,
+        &[("Link", &link_header("0:0:1", "false", "0:25:0", "true"))],
+        &issue_page(&["101", "102"]),
+    )]);
+    let settings = mapped_settings_for(&server.base_url());
+
+    let page = SentryClient::new()
+        .fetch_page(&settings, "test-token", &everyone(IssueFilters::default()), None)
+        .expect("fetch succeeds");
+
+    let requests = server.finish();
+    assert_eq!(requests.len(), 1);
+    let request = &requests[0];
+    assert_eq!(request.method, "GET");
+    assert_eq!(request.path, "/api/0/organizations/acme/issues/");
+    assert_eq!(request.query_value("query").as_deref(), Some("is:unresolved"));
+    assert_eq!(request.query_value("statsPeriod").as_deref(), Some("90d"));
+    assert_eq!(request.query_value("limit").as_deref(), Some("25"));
+    assert_eq!(request.query_value("cursor"), None);
+    assert_eq!(request.header("authorization").as_deref(), Some("Bearer test-token"));
+    let projects: Vec<&str> = request
+        .query
+        .iter()
+        .filter(|(name, _)| name == "project")
+        .map(|(_, value)| value.as_str())
+        .collect();
+    assert_eq!(projects, ["web-backend", "mobile-api"]);
+    assert_eq!(page.issues.len(), 2);
+    assert_eq!(page.next_cursor.as_deref(), Some("0:25:0"));
+}
+
+#[test]
+fn the_next_page_sends_the_cursor_and_the_last_one_has_none() {
+    let server = MockSentry::start(vec![CannedResponse::json(
+        200,
+        &[("Link", &link_header("0:0:1", "true", "0:50:0", "false"))],
+        &issue_page(&["103"]),
+    )]);
+
+    let page = SentryClient::new()
+        .fetch_page(
+            &mapped_settings_for(&server.base_url()),
+            "test-token",
+            &resolved(),
+            Some("0:25:0"),
+        )
+        .expect("fetch succeeds");
+
+    let requests = server.finish();
+    assert_eq!(requests[0].method, "GET");
+    assert_eq!(
+        requests[0].query_value("query").as_deref(),
+        Some("is:resolved assigned:me")
+    );
+    assert_eq!(requests[0].query_value("statsPeriod").as_deref(), Some("90d"));
+    assert_eq!(requests[0].query_value("cursor").as_deref(), Some("0:25:0"));
+    assert_eq!(requests[0].query_value("project"), None);
+    assert_eq!(page.next_cursor, None);
+}
+
+#[test]
+fn filters_and_sort_are_part_of_every_page_request() {
+    let server = MockSentry::start(vec![CannedResponse::json(200, &[], "[]")]);
+    let mut filters = IssueFilters {
+        assigned_to: vec![AssigneeFilter::Person {
+            name: "Robin Vale".to_string(),
+            email: "robin.vale@example.com".to_string(),
+        }],
+        ..IssueFilters::default()
+    };
+    filters.toggle_value(FilterField::Project, "mobile-api");
+    filters.toggle_value(FilterField::Environment, "production");
+    filters.toggle_value(FilterField::Environment, "staging & more");
+    let listing = IssueListing {
+        sort: IssueSort::MostUsers,
+        ..everyone(filters)
+    };
+
+    SentryClient::new()
+        .fetch_page(
+            &mapped_settings_for(&server.base_url()),
+            "test-token",
+            &listing,
+            Some("0:25:0"),
+        )
+        .expect("fetch succeeds");
+
+    let requests = server.finish();
+    let request = &requests[0];
+    assert_eq!(request.method, "GET");
+    assert_eq!(
+        request.query_value("query").as_deref(),
+        Some(r#"is:unresolved assigned:"robin.vale@example.com""#)
+    );
+    assert_eq!(request.query_values("project"), ["mobile-api"]);
+    assert_eq!(request.query_values("environment"), ["production", "staging & more"]);
+    assert_eq!(request.query_value("sort").as_deref(), Some("user"));
+    assert_eq!(request.query_value("cursor").as_deref(), Some("0:25:0"));
+}
+
+#[test]
+fn environments_are_read_with_one_get_request_and_without_the_hidden_ones() {
+    let body = r#"[{"id": "1", "name": "production"}, {"id": "2", "name": ""}, {"id": "3"}, 7, {"name": "staging"}]"#;
+    let server = MockSentry::start(vec![CannedResponse::json(200, &[], body)]);
+
+    let environments = SentryClient::new().fetch_environments(&settings_for(&server.base_url(), "acme"), "test-token");
+
+    let requests = server.finish();
+    assert_eq!(environments, Ok(vec!["production".to_string(), "staging".to_string()]));
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].method, "GET");
+    assert_eq!(requests[0].path, "/api/0/organizations/acme/environments/");
+    assert_eq!(requests[0].query_values("visibility"), ["visible"]);
+}
+
+#[test]
+fn environments_the_token_may_not_read_are_an_error() {
+    let server = MockSentry::start(vec![CannedResponse::json(403, &[], "{}")]);
+
+    let environments = SentryClient::new().fetch_environments(&settings_for(&server.base_url(), "acme"), "test-token");
+
+    server.finish();
+    assert_eq!(environments, Err(AppError::SentryMissingScope));
+}
+
+#[test]
+fn a_refused_search_says_what_sentry_says() {
+    let answers = [
+        (
+            r#"{"detail": "Invalid priority value of 'x'"}"#,
+            "Invalid priority value of 'x'",
+        ),
+        ("not json", ""),
+    ];
+    for (body, reason) in answers {
+        let server = MockSentry::start(vec![CannedResponse::json(400, &[], body)]);
+
+        let result = SentryClient::new().fetch_page(
+            &mapped_settings_for(&server.base_url()),
+            "test-token",
+            &resolved(),
+            None,
+        );
+
+        server.finish();
+        let error = AppError::SentryQueryRefused {
+            reason: reason.to_string(),
+        };
+        assert!(error.to_string().contains("HTTP 400") && error.to_string().contains(reason));
+        assert_eq!(result, Err(error));
+    }
+}
+
+#[test]
+fn an_unknown_environment_is_not_blamed_on_the_org_slug() {
+    let server = MockSentry::start(vec![CannedResponse::json(404, &[], "{}")]);
+    let mut filters = IssueFilters::default();
+    filters.toggle_value(FilterField::Environment, "no-such-place");
+
+    let result = SentryClient::new().fetch_page(
+        &mapped_settings_for(&server.base_url()),
+        "test-token",
+        &everyone(filters),
+        None,
+    );
+
+    server.finish();
+    assert_eq!(result, Err(AppError::SentryEnvironmentNotFound));
+}
+
+#[test]
+fn the_rate_limit_says_when_to_try_again() {
+    let reset = ("X-Sentry-Rate-Limit-Reset", "1766000000");
+    for (headers, resets_at) in [(vec![reset], Some(1_766_000_000)), (Vec::new(), None)] {
+        let server = MockSentry::start(vec![CannedResponse::json(429, &headers, "{}")]);
+
+        let result = SentryClient::new().fetch_page(
+            &mapped_settings_for(&server.base_url()),
+            "test-token",
+            &resolved(),
+            None,
+        );
+
+        server.finish();
+        assert_eq!(result, Err(AppError::SentryRateLimited { resets_at }));
+    }
+    let clock_time = clock_time(1_766_000_059, TimeZone::system());
+    let known = AppError::SentryRateLimited {
+        resets_at: Some(1_766_000_000),
+    };
+    assert!(known.to_string().ends_with(&format!("try again at {clock_time}")));
+    let unknown = AppError::SentryRateLimited { resets_at: None };
+    assert!(unknown.to_string().ends_with("try again in a minute"));
+}
+
+#[test]
+fn everyone_without_mapped_projects_asks_nothing() {
+    let server = MockSentry::start(vec![CannedResponse::json(200, &[], "[]")]);
+
+    let page = SentryClient::new()
+        .fetch_page(
+            &settings_for(&server.base_url(), "acme"),
+            "test-token",
+            &everyone(IssueFilters::default()),
+            None,
+        )
+        .expect("nothing to fetch");
+
+    assert_eq!(page, IssuePage::default());
+    assert!(server.finish().is_empty());
+}
+
+#[test]
+fn a_page_reports_the_same_errors_as_a_check() {
+    let server = MockSentry::start(vec![CannedResponse::json(401, &[], "{}")]);
+
+    let result = SentryClient::new().fetch_page(
+        &mapped_settings_for(&server.base_url()),
+        "test-token",
+        &resolved(),
+        None,
+    );
+
+    server.finish();
+    assert_eq!(result, Err(AppError::SentryTokenRejected));
+}
+
+#[test]
+fn status_and_assignee_are_read_and_odd_values_never_drop_an_issue() {
+    let body = r##"[
+        {"id": "1", "status": "resolved",
+         "assignedTo": {"type": "user", "id": "7", "name": "Robin Vale", "email": "robin.vale@example.com"}},
+        {"id": "2", "status": "unresolved", "assignedTo": {"type": "team", "id": 9, "name": "platform"}},
+        {"id": "3", "status": "ignored", "assignedTo": {"type": "user", "id": "8", "name": "", "email": "cleo@example.com"}},
+        {"id": "4", "status": 5, "assignedTo": null},
+        {"id": "5", "assignedTo": "user:7"},
+        {"id": "6", "assignedTo": {"type": "robot", "name": "Helper"}},
+        {"id": "7", "assignedTo": {"type": "user", "id": "10", "name": null, "email": 3}}
+    ]"##;
+    let server = MockSentry::start(vec![CannedResponse::json(200, &[], body)]);
+
+    let issues = SentryClient::new()
+        .fetch_assigned(&settings_for(&server.base_url(), "acme"), "test-token")
+        .expect("fetch succeeds");
+
+    server.finish();
+    assert_eq!(issues.len(), 7);
+    let statuses: Vec<Option<SentryStatus>> = issues.iter().take(4).map(|issue| issue.sentry_status).collect();
+    assert_eq!(
+        statuses,
+        [
+            Some(SentryStatus::Resolved),
+            Some(SentryStatus::Unresolved),
+            Some(SentryStatus::Archived),
+            None
+        ]
+    );
+    let labels: Vec<Option<String>> = issues
+        .iter()
+        .map(|issue| issue.assignee.as_ref().map(|assignee| assignee.label()))
+        .collect();
+    let label = |text: &str| Some(text.to_string());
+    assert_eq!(
+        labels,
+        [
+            label("Robin Vale"),
+            label("#platform"),
+            label("cleo@example.com"),
+            None,
+            None,
+            label("Helper"),
+            None,
+        ]
+    );
+    let team = issues[1].assignee.as_ref().expect("a team");
+    assert_eq!(team.kind, AssigneeKind::Team);
+    assert_eq!(team.id, "9");
+}
+
+#[test]
+fn priority_is_read_and_a_missing_or_unknown_one_is_left_out() {
+    let body = r#"[
+        {"id": "1", "priority": "high"},
+        {"id": "2", "priority": "medium", "priorityLockedAt": null},
+        {"id": "3", "priority": "low"},
+        {"id": "4", "priority": "urgent"},
+        {"id": "5", "priority": null},
+        {"id": "6", "priority": 75},
+        {"id": "7"}
+    ]"#;
+    let server = MockSentry::start(vec![CannedResponse::json(200, &[], body)]);
+
+    let issues = SentryClient::new()
+        .fetch_assigned(&settings_for(&server.base_url(), "acme"), "test-token")
+        .expect("fetch succeeds");
+
+    server.finish();
+    let priorities: Vec<Option<Priority>> = issues.iter().map(|issue| issue.priority).collect();
+    assert_eq!(
+        priorities,
+        [
+            Some(Priority::High),
+            Some(Priority::Medium),
+            Some(Priority::Low),
+            None,
+            None,
+            None,
+            None,
+        ]
+    );
+}
+
+#[test]
+fn substatus_is_read_and_a_missing_or_unknown_one_is_left_out() {
+    let body = r#"[
+        {"id": "1", "substatus": "new"},
+        {"id": "2", "substatus": "ongoing"},
+        {"id": "3", "substatus": "escalating"},
+        {"id": "4", "substatus": "regressed"},
+        {"id": "5", "substatus": "archived_until_escalating"},
+        {"id": "6", "substatus": null},
+        {"id": "7"}
+    ]"#;
+    let server = MockSentry::start(vec![CannedResponse::json(200, &[], body)]);
+
+    let issues = SentryClient::new()
+        .fetch_assigned(&settings_for(&server.base_url(), "acme"), "test-token")
+        .expect("fetch succeeds");
+
+    server.finish();
+    let substatuses: Vec<Option<Substatus>> = issues.iter().map(|issue| issue.substatus).collect();
+    assert_eq!(
+        substatuses,
+        [
+            Some(Substatus::New),
+            Some(Substatus::Ongoing),
+            Some(Substatus::Escalating),
+            Some(Substatus::Regressed),
+            None,
+            None,
+            None,
+        ]
+    );
+}
+
+#[test]
+fn one_issue_and_its_latest_event_are_read_with_get_requests() {
+    let server = MockSentry::start(vec![
+        CannedResponse::json(
+            200,
+            &[],
+            r#"{"id": "45/01", "shortId": "WEB-1", "priority": "high", "count": "7", "status": "resolved"}"#,
+        ),
+        CannedResponse::json(200, &[], r#"{"tags": [{"key": "environment", "value": "production"}]}"#),
+    ]);
+    let settings = settings_for(&server.base_url(), "acme");
+
+    let issue = SentryClient::new()
+        .fetch_issue(&settings, "test-token", "45/01")
+        .expect("the issue");
+    let event = SentryClient::new()
+        .fetch_latest_event(&settings, "test-token", "45/01")
+        .expect("the event");
+
+    assert_eq!(issue.priority, Some(Priority::High));
+    assert_eq!(issue.count, Some(7));
+    assert_eq!(issue.sentry_status, Some(SentryStatus::Resolved));
+    assert_eq!(event.tag("environment"), Some("production"));
+    let requests = server.finish();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].path, "/api/0/organizations/acme/issues/45%2F01/");
+    assert_eq!(
+        requests[1].path,
+        "/api/0/organizations/acme/issues/45%2F01/events/latest/"
+    );
+    assert_eq!(requests[1].query_value("collapse").as_deref(), Some("adjacentEvents"));
+    for request in &requests {
+        assert_eq!(request.method, "GET");
+        assert_eq!(request.header("authorization").as_deref(), Some("Bearer test-token"));
+    }
+}
+
+#[test]
+fn one_issue_and_its_event_report_what_went_wrong() {
+    let client = SentryClient::new();
+    for (status, issue_error, event_error) in [
+        (401, AppError::SentryTokenRejected, AppError::SentryTokenRejected),
+        (403, AppError::SentryMissingScope, AppError::SentryMissingScope),
+        (404, AppError::SentryIssueNotFound, AppError::SentryNoEvent),
+        (
+            500,
+            AppError::SentryStatus { status: 500 },
+            AppError::SentryStatus { status: 500 },
+        ),
+    ] {
+        let server = MockSentry::start(vec![
+            CannedResponse::json(status, &[], "{}"),
+            CannedResponse::json(status, &[], "{}"),
+        ]);
+        let settings = settings_for(&server.base_url(), "acme");
+        assert_eq!(client.fetch_issue(&settings, "test-token", "1"), Err(issue_error));
+        assert_eq!(
+            client.fetch_latest_event(&settings, "test-token", "1"),
+            Err(event_error)
+        );
+        server.finish();
+    }
+
+    let unreachable = settings_for("http://127.0.0.1:1", "acme");
+    assert!(matches!(
+        client.fetch_issue(&unreachable, "test-token", "1"),
+        Err(AppError::SentryNetwork { .. })
+    ));
+    assert!(matches!(
+        client.fetch_latest_event(&unreachable, "test-token", "1"),
+        Err(AppError::SentryNetwork { .. })
+    ));
+}
+
+#[test]
+fn a_merged_issue_or_one_without_an_id_is_not_taken_over() {
+    let server = MockSentry::start(vec![
+        CannedResponse::json(200, &[], r#"{"id": "2", "shortId": "WEB-2"}"#),
+        CannedResponse::json(200, &[], r#"{"shortId": "WEB-1"}"#),
+    ]);
+    let settings = settings_for(&server.base_url(), "acme");
+    let client = SentryClient::new();
+
+    assert_eq!(
+        client.fetch_issue(&settings, "test-token", "1"),
+        Err(AppError::SentryIssueMerged {
+            short_id: "WEB-2".to_string()
+        })
+    );
+    assert!(matches!(
+        client.fetch_issue(&settings, "test-token", "1"),
+        Err(AppError::SentryResponse { .. })
+    ));
+    server.finish();
+}
+
+fn everyone(filters: IssueFilters) -> IssueListing {
+    IssueListing {
+        scope: ListingScope::Everyone,
+        filters,
+        sort: IssueSort::ViewOrder,
+        known_projects: Vec::new(),
+    }
+}
+
+fn resolved() -> IssueListing {
+    IssueListing {
+        scope: ListingScope::Resolved,
+        ..everyone(IssueFilters::default())
+    }
+}
+
+fn mapped_settings_for(base_url: &str) -> Settings {
+    let mapping = |project: &str| ProjectMapping {
+        sentry_project: project.to_string(),
+        repo_path: format!("/path/to/{project}").into(),
+    };
+    Settings {
+        issues_per_load: 25,
+        projects: vec![mapping("web-backend"), mapping("mobile-api")],
+        ..settings_for(base_url, "acme")
+    }
+}
+
 fn settings_for(base_url: &str, org_slug: &str) -> Settings {
     Settings {
         sentry_base_url: base_url.to_string(),
@@ -371,6 +848,14 @@ impl RecordedRequest {
             .iter()
             .find(|(query_name, _)| query_name == name)
             .map(|(_, value)| value.clone())
+    }
+
+    fn query_values(&self, name: &str) -> Vec<&str> {
+        self.query
+            .iter()
+            .filter(|(query_name, _)| query_name == name)
+            .map(|(_, value)| value.as_str())
+            .collect()
     }
 
     fn header(&self, name: &str) -> Option<String> {

@@ -1,6 +1,9 @@
 use std::fs;
 use std::path::PathBuf;
 
+use app::actions::filter_issues::{AssigneeFilter, FilterField, IssueFilters, IssueView, SeenFilter, SeenPeriod};
+use app::actions::remember_views::{IssueViews, ViewChoices};
+use app::actions::sort_issues::IssueSort;
 use app::config::paths::AppPaths;
 use app::config::settings::{OpenClaudeIn, ProjectMapping, Settings, format_project_mappings, parse_project_mappings};
 use app::support::errors::AppError;
@@ -28,6 +31,8 @@ fn default_settings_match_the_documented_values() {
     assert_eq!(settings.org_slug, "");
     assert_eq!(settings.poll_minutes, 5);
     assert_eq!(settings.snooze_minutes, 30);
+    assert!(settings.notify_changes);
+    assert!(!settings.quiet_hours.is_on);
     assert_eq!(settings.claude_command, "claude");
     assert_eq!(settings.open_claude_in, OpenClaudeIn::Terminal);
     assert!(!settings.start_at_login);
@@ -70,6 +75,8 @@ fn settings_file_uses_the_documented_format() {
             "org_slug": "",
             "poll_minutes": 5,
             "snooze_minutes": 30,
+            "notify_changes": true,
+            "quiet_hours": { "is_on": false, "from": "20:00", "to": "09:00" },
             "claude_command": "claude",
             "open_claude_in": "terminal",
             "start_at_login": false,
@@ -79,6 +86,77 @@ fn settings_file_uses_the_documented_format() {
             ],
         })
     );
+}
+
+/// Filters as a user could choose them, with other people in several places.
+fn filters_with_people() -> IssueFilters {
+    let mut filters = IssueFilters {
+        search_text: "robin".to_string(),
+        assigned_to: vec![
+            AssigneeFilter::Me,
+            AssigneeFilter::Person {
+                name: "Robin Vale".to_string(),
+                email: "robin.vale@example.com".to_string(),
+            },
+            AssigneeFilter::Unassigned,
+        ],
+        last_seen: Some(SeenFilter::OlderThan(SeenPeriod::TwoWeeks)),
+        first_seen: Some(SeenFilter::Within(SeenPeriod::Hour)),
+        events_at_least: Some(10),
+        users_at_least: Some(2),
+        is_handled: Some(false),
+        ..IssueFilters::default()
+    };
+    filters.toggle_value(FilterField::Priority, "high");
+    filters.toggle_value(FilterField::Release, "shop@1.4.2");
+    filters.toggle_value(FilterField::Url, "https://robin.vale@example.com/");
+    filters.toggle_tag("server", "web-8");
+    filters.toggle_tag("user.name", "robin");
+    filters.toggle_tag("owner", "robin.vale@example.com");
+    filters
+}
+
+#[test]
+fn the_views_are_saved_without_other_people_and_load_back() {
+    let config_dir = TempDir::new("settings-views");
+    let mut settings = Settings::default();
+    *settings.issue_views.choices_mut(IssueView::Everyone) = ViewChoices {
+        filters: filters_with_people(),
+        sort: IssueSort::MostEvents,
+    };
+
+    settings.save(config_dir.path()).unwrap();
+
+    let settings_text = fs::read_to_string(config_dir.path().join("settings.json")).unwrap();
+    assert!(!settings_text.contains("obin"), "{settings_text}");
+    let loaded = Settings::load(config_dir.path()).unwrap();
+    let everyone = loaded.issue_views.choices(IssueView::Everyone);
+    assert_eq!(everyone.sort, IssueSort::MostEvents);
+    let mut expected = filters_with_people();
+    expected.search_text.clear();
+    expected.assigned_to = vec![AssigneeFilter::Me, AssigneeFilter::Unassigned];
+    expected.values.remove(&FilterField::Url);
+    expected.tags.retain(|name, _| name == "server");
+    assert_eq!(everyone.filters, expected);
+    assert_eq!(loaded.issue_views.choices(IssueView::New), &ViewChoices::default());
+}
+
+#[test]
+fn views_that_cannot_be_read_do_not_lose_the_other_settings() {
+    let config_dir = TempDir::new("settings-odd-views");
+    let settings_path = config_dir.path().join("settings.json");
+    for views in [r#"{"new": {"sort": "by_color"}}"#, "[1]", "null"] {
+        fs::write(
+            &settings_path,
+            format!(r#"{{"org_slug": "acme", "issue_views": {views}}}"#),
+        )
+        .unwrap();
+
+        let settings = Settings::load(config_dir.path()).unwrap();
+
+        assert_eq!(settings.org_slug, "acme");
+        assert_eq!(settings.issue_views, IssueViews::default());
+    }
 }
 
 #[test]
@@ -292,4 +370,28 @@ fn app_folders_resolve_with_the_bundle_identifier() {
         );
         assert_eq!(app_paths.data_dir, app_paths.config_dir);
     }
+}
+
+#[test]
+fn quiet_hours_load_back_and_a_time_that_is_none_is_reported() {
+    let config_dir = TempDir::new("settings-quiet-hours");
+    let settings_file = config_dir.path().join("settings.json");
+    fs::write(
+        &settings_file,
+        r#"{"notify_changes": false, "quiet_hours": {"is_on": true, "from": "22:30"}}"#,
+    )
+    .unwrap();
+
+    let loaded = Settings::load(config_dir.path()).unwrap();
+
+    assert!(!loaded.notify_changes);
+    assert!(loaded.quiet_hours.is_on);
+    assert_eq!(loaded.quiet_hours.from.to_string(), "22:30");
+    assert_eq!(loaded.quiet_hours.to.to_string(), "09:00");
+    loaded.save(config_dir.path()).unwrap();
+    assert_eq!(Settings::load(config_dir.path()).unwrap(), loaded);
+
+    fs::write(&settings_file, r#"{"quiet_hours": {"from": "25:00"}}"#).unwrap();
+    let error = Settings::load(config_dir.path()).unwrap_err();
+    assert!(error.to_string().contains("25:00"), "{error}");
 }

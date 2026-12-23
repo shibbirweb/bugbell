@@ -1,0 +1,109 @@
+[
+  {
+    "key": "browser",
+    "name": "Browser",
+    "totalValues": 1000,
+    "topValues": [
+      {
+        "key": "browser",
+        "name": "Chrome 143.0",
+        "value": "Chrome 143.0",
+        "count": 620
+      },
+      {
+        "key": "browser",
+        "name": "Safari 26.1",
+        "value": "Safari 26.1",
+        "count": 240
+      },
+      {
+        "key": "browser",
+        "name": "Firefox 146.0",
+        "value": "Firefox 146.0",
+        "count": 96
+      }
+    ]
+  },
+  {
+    "key": "os",
+    "name": "Os",
+    "totalValues": 1000,
+    "topValues": [
+      {
+        "key": "os",
+        "name": "Windows 11",
+        "value": "Windows 11",
+        "count": 480
+      },
+      {
+        "key": "os",
+        "name": "macOS 26",
+        "value": "macOS 26",
+        "count": 310
+      },
+      {
+        "key": "os",
+        "name": "Android 16",
+        "value": "Android 16",
+        "count": 150
+      }
+    ]
+  },
+  {
+    "key": "environment",
+    "name": "Environment",
+    "totalValues": 1000,
+    "topValues": [
+      {
+        "key": "environment",
+        "name": "production",
+        "value": "production",
+        "count": 970
+      },
+      {
+        "key": "environment",
+        "name": "staging",
+        "value": "staging",
+        "count": 30
+      }
+    ]
+  },
+  {
+    "key": "release",
+    "name": "Release",
+    "totalValues": 1000,
+    "topValues": [
+      {
+        "key": "release",
+        "name": "web-backend@2.14.0",
+        "value": "web-backend@2.14.0",
+        "count": 820
+      },
+      {
+        "key": "release",
+        "name": "web-backend@2.13.2",
+        "value": "web-backend@2.13.2",
+        "count": 180
+      }
+    ]
+  },
+  {
+    "key": "server_name",
+    "name": "Server_Name",
+    "totalValues": 1000,
+    "topValues": [
+      {
+        "key": "server_name",
+        "name": "web-2",
+        "value": "web-2",
+        "count": 505
+      },
+      {
+        "key": "server_name",
+        "name": "web-1",
+        "value": "web-1",
+        "count": 495
+      }
+    ]
+  }
+]

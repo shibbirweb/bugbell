@@ -37,6 +37,13 @@ rmcp = { version = "3.16.0", default-features = false, features = ["server", "ma
 tokio = { version = "1.54.2", features = ["rt"] }
 schemars = "1.2.3"
 auto-launch = "0.6.1"
+# Reads the times Sentry sends and shows them in the user's time zone. GPUI Kit already uses it.
+jiff = "1.1.1"
+
+# Receives the clicks on notifications. GPUI Kit already uses both.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSUserNotification"] }
 
 [dev-dependencies]
 # Drives the real windows in tests without a screen.

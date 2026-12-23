@@ -36,6 +36,10 @@ pub struct SettingsWindow {
     poll_minutes: Entity<InputState>,
     snooze_minutes: Entity<InputState>,
     issues_per_load: Entity<InputState>,
+    notifies_changes: bool,
+    has_quiet_hours: bool,
+    quiet_from: Entity<InputState>,
+    quiet_to: Entity<InputState>,
     open_claude_in: Entity<SelectState<Vec<&'static str>>>,
     claude_command: Entity<InputState>,
     mapping_text: Entity<TextareaState>,
@@ -51,7 +55,7 @@ pub struct SettingsWindow {
 pub fn open(cx: &mut App) {
     show(
         WindowKind::Settings,
-        size(px(940.), px(690.)),
+        size(px(940.), px(770.)),
         size(px(860.), px(560.)),
         cx,
         |window, cx| cx.new(|cx| SettingsWindow::new(window, cx)),
@@ -74,6 +78,8 @@ impl SettingsWindow {
         let poll_minutes = number_field(form.poll_minutes, POLL_MINUTES, window, cx);
         let snooze_minutes = number_field(form.snooze_minutes, SNOOZE_MINUTES, window, cx);
         let issues_per_load = number_field(form.issues_per_load, ISSUES_PER_LOAD, window, cx);
+        let quiet_from = text_field(form.quiet_from, "20:00", window, cx);
+        let quiet_to = text_field(form.quiet_to, "09:00", window, cx);
         let claude_command = text_field(form.claude_command, "claude", window, cx);
         let open_claude_in = cx.new(|cx| {
             let choice_row = usize::try_from(open_claude_in_index(form.open_claude_in)).unwrap_or(0);
@@ -94,6 +100,8 @@ impl SettingsWindow {
             &poll_minutes,
             &snooze_minutes,
             &issues_per_load,
+            &quiet_from,
+            &quiet_to,
             &claude_command,
         ];
         let mut subscriptions: Vec<Subscription> = one_line_fields
@@ -111,6 +119,10 @@ impl SettingsWindow {
             poll_minutes,
             snooze_minutes,
             issues_per_load,
+            notifies_changes: form.notify_changes,
+            has_quiet_hours: form.has_quiet_hours,
+            quiet_from,
+            quiet_to,
             open_claude_in,
             claude_command,
             mapping_text,
@@ -153,10 +165,11 @@ impl SettingsWindow {
 
     /// Saves everything and returns what the user must still read; nothing means the window can close.
     fn save_form(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Status> {
-        let settings = match self.read_form(cx).and_then(|form| settings_from_form(&form)) {
+        let mut settings = match self.read_form(cx).and_then(|form| settings_from_form(&form)) {
             Ok(settings) => settings,
             Err(error) => return Some(Status::new(Tone::Error, error.to_string())),
         };
+        settings.issue_views = cx.global::<UiContext>().watcher.settings().issue_views.clone();
         if let Err(error) = settings.save(&cx.global::<UiContext>().paths.config_dir) {
             return Some(Status::new(Tone::Error, error.to_string()));
         }
@@ -171,7 +184,7 @@ impl SettingsWindow {
 
         let context = cx.global_mut::<UiContext>();
         context.watcher.update_settings(settings.clone());
-        context.send_poll_command(PollCommand::SettingsChanged(settings.clone()));
+        context.send_poll_command(PollCommand::SettingsChanged(Box::new(settings.clone())));
         if let Err(error) = sync_login_item(context.login_item.as_ref(), settings.start_at_login) {
             return Some(Status::new(Tone::Warning, format!("Settings saved, but {error}")));
         }
@@ -226,7 +239,9 @@ impl SettingsWindow {
         let context = cx.global::<UiContext>();
         let status = match context.services.secret_store.delete_token() {
             Ok(()) => {
-                context.send_poll_command(PollCommand::SettingsChanged(context.watcher.settings().clone()));
+                context.send_poll_command(PollCommand::SettingsChanged(Box::new(
+                    context.watcher.settings().clone(),
+                )));
                 Status::new(Tone::Neutral, "Token removed from the keychain.")
             }
             Err(error) => Status::new(Tone::Error, error.to_string()),
@@ -262,6 +277,10 @@ impl SettingsWindow {
                 &self.snooze_minutes.read(cx).value(),
                 SNOOZE_MINUTES,
             )?,
+            notify_changes: self.notifies_changes,
+            has_quiet_hours: self.has_quiet_hours,
+            quiet_from: self.quiet_from.read(cx).value().to_string(),
+            quiet_to: self.quiet_to.read(cx).value().to_string(),
             claude_command: self.claude_command.read(cx).value().to_string(),
             open_claude_in: open_claude_in_at(choice_index),
             start_at_login: self.is_start_at_login,
@@ -329,6 +348,59 @@ impl SettingsWindow {
             .child(number_row("Check every", &self.poll_minutes, "minutes", cx))
             .child(number_row("Later snoozes for", &self.snooze_minutes, "minutes", cx))
             .child(number_row("Issues per load", &self.issues_per_load, "issues", cx))
+            .child(row(
+                "Notifications",
+                h_flex()
+                    .items_start()
+                    .gap(SPACE_S)
+                    .child(
+                        Switch::new("notify-changes")
+                            .mt(px(5.))
+                            .accessibility_label("Also notify when an issue comes back or gets worse")
+                            .checked(self.notifies_changes)
+                            .on_change(cx.listener(|this, is_checked: &bool, _, cx| {
+                                this.notifies_changes = *is_checked;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .pt(px(5.))
+                            .text_sm()
+                            .child("Also notify when an issue comes back or gets worse"),
+                    ),
+            ))
+            .child(self.render_quiet_hours(cx))
+    }
+
+    /// The times show only while the quiet hours are on.
+    fn render_quiet_hours(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let time_field = |field: &Entity<InputState>, field_id: &'static str, label: &'static str| {
+            div().w(px(64.)).child(Input::new(field).id(field_id).aria_label(label))
+        };
+        row(
+            "Quiet hours",
+            h_flex()
+                .min_h(px(32.))
+                .gap(SPACE_S)
+                .child(
+                    Switch::new("quiet-hours")
+                        .accessibility_label("Quiet hours")
+                        .checked(self.has_quiet_hours)
+                        .on_change(cx.listener(|this, is_checked: &bool, _, cx| {
+                            this.has_quiet_hours = *is_checked;
+                            cx.notify();
+                        })),
+                )
+                .when(self.has_quiet_hours, |times| {
+                    times
+                        .child(time_field(&self.quiet_from, "quiet-from", "Quiet hours from"))
+                        .child(div().text_sm().text_color(cx.theme().muted_foreground).child("to"))
+                        .child(time_field(&self.quiet_to, "quiet-to", "Quiet hours to"))
+                }),
+        )
     }
 
     fn render_general(&self, cx: &mut Context<Self>) -> impl IntoElement {

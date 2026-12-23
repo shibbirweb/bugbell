@@ -32,15 +32,21 @@ jobs:
         run: cargo fmt --check
 
       - name: cargo clippy
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --keep-going --all-targets -- -D warnings
 
+      # Mac runners are scarce, so one run shows a lint error, every failed test and the images.
       - name: cargo test
-        run: cargo test
+        id: tests
+        if: ${{ !cancelled() }}
+        run: cargo test --no-fail-fast
 
       - name: Render the windows to images
+        id: images
+        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
         run: cargo test --test window_images
 
       - name: Upload the window images
+        if: ${{ !cancelled() && steps.images.outcome == 'success' }}
         uses: actions/upload-artifact@v7
         with:
           name: window-images
@@ -49,32 +55,48 @@ jobs:
           retention-days: 7
 
   build:
-    name: build (macOS arm64)
-    runs-on: macos-latest
+    name: build (macOS ${{ matrix.arch }})
+    # Both on Intel: GitHub often has no arm64 Mac free, and Apple's tools build for either processor on both.
+    runs-on: macos-26-intel
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            arch: arm64
+          - target: x86_64-apple-darwin
+            arch: x86_64
     steps:
       - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
 
       - name: cargo build --release
-        run: cargo build --release --locked
+        run: cargo build --release --locked --target ${{ matrix.target }}
 
       - name: Bundle Bugbell.app (ad hoc signed)
-        run: scripts/bundle-macos.sh target/release/bugbell
+        run: scripts/bundle-macos.sh target/${{ matrix.target }}/release/bugbell
+
+      - name: Check the processor of the app
+        run: test "$(lipo -archs dist/Bugbell.app/Contents/MacOS/bugbell)" = "${{ matrix.arch }}"
 
       - name: Zip the app and report sizes
         run: |
           mkdir -p ci-artifact
           ditto -c -k --keepParent dist/Bugbell.app ci-artifact/Bugbell.zip
-          ls -l target/release/bugbell ci-artifact/Bugbell.zip
+          ls -l target/${{ matrix.target }}/release/bugbell ci-artifact/Bugbell.zip
           du -sh dist/Bugbell.app
 
       - name: Upload the app
         uses: actions/upload-artifact@v7
         with:
-          name: bugbell-macos-arm64-app
+          name: bugbell-macos-${{ matrix.arch }}-app
           path: ci-artifact/Bugbell.zip
           if-no-files-found: error
           retention-days: 7

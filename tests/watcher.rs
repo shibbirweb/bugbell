@@ -1,16 +1,21 @@
 use std::fs;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use app::actions::build_prompt::action_instructions;
+use app::actions::filter_issues::{IssueFilters, IssueListing, ListingScope};
+use app::actions::sort_issues::IssueSort;
 use app::config::settings::{OpenClaudeIn, ProjectMapping, Settings};
 use app::config::templates::Templates;
-use app::models::issue::{AppState, IssueStatus};
-use app::services::watcher::{PollOutcome, Watcher, WatcherServices, fetch_assignments};
+use app::models::issue::{AppState, IssueStatus, Priority, SentryStatus};
+use app::services::watcher::{
+    PollOutcome, Watcher, WatcherServices, fetch_assignments, fetch_issue_page, fetch_own_matches,
+};
 use app::support::action::Action;
 use app::support::errors::AppError;
 use app::testing::{
-    FakeDesktopLauncher, FakeIssueSource, FakeLauncher, FakeNotifier, FakeSecretStore, TempDir, sample_issue,
+    FakeDesktopLauncher, FakeIssueSource, FakeLauncher, FakeLinkOpener, FakeNotifier, FakeSecretStore, TempDir,
+    sample_issue, sample_person,
 };
 
 struct Setup {
@@ -56,6 +61,7 @@ impl Setup {
             notifier: notifier.clone(),
             launcher: launcher.clone(),
             desktop_launcher: desktop_launcher.clone(),
+            link_opener: Arc::new(FakeLinkOpener::default()),
         };
         let settings = Settings {
             org_slug: "acme".to_string(),
@@ -192,6 +198,7 @@ fn failed_fetch_changes_no_state_and_notifies_nothing() {
     let failing_source = FakeIssueSource {
         issues: vec![sample_issue("3")],
         fail_with: Some(io_error()),
+        ..FakeIssueSource::default()
     };
     let secret_store = FakeSecretStore::default();
     *secret_store.token.lock().unwrap() = Some("test-token".to_string());
@@ -247,6 +254,7 @@ fn fetch_needs_an_org_slug_and_a_token() {
     let issue_source = FakeIssueSource {
         issues: vec![sample_issue("1")],
         fail_with: None,
+        ..FakeIssueSource::default()
     };
     let secret_store = FakeSecretStore::default();
     let mut settings = Settings {
@@ -320,7 +328,7 @@ fn ignore_ignores_without_launching() {
 }
 
 #[test]
-fn launch_actions_write_the_prompt_file_open_the_repo_and_mark_handled() {
+fn launch_actions_write_the_prompt_file_open_the_repo_and_mark_opened() {
     for action in Action::all().into_iter().filter(|action| action.is_launch()) {
         let mut setup = Setup::new("watcher-launch").with_pending_issue_two();
 
@@ -334,7 +342,7 @@ fn launch_actions_write_the_prompt_file_open_the_repo_and_mark_handled() {
             *setup.launcher.launches.lock().unwrap(),
             vec![(setup.repo_dir(), prompt_file, "claude".to_string())]
         );
-        assert_eq!(setup.state().issues["2"].status, IssueStatus::Handled);
+        assert_eq!(setup.state().issues["2"].status, IssueStatus::Opened);
     }
 }
 
@@ -460,6 +468,7 @@ fn prompt_before_any_fetch_in_this_run_comes_from_the_saved_state() {
             notifier: Arc::new(FakeNotifier::default()),
             launcher: Arc::new(FakeLauncher::default()),
             desktop_launcher: Arc::new(FakeDesktopLauncher::default()),
+            link_opener: Arc::new(FakeLinkOpener::default()),
         },
     );
 
@@ -523,7 +532,7 @@ fn pending_issues_is_empty_before_the_first_poll() {
 }
 
 #[test]
-fn claude_desktop_gets_the_prompt_and_the_repo_and_the_issue_is_handled() {
+fn claude_desktop_gets_the_prompt_and_the_repo_and_the_issue_is_opened() {
     for action in Action::all().into_iter().filter(|action| action.is_launch()) {
         let mut setup = Setup::new("watcher-desktop").with_pending_issue_two();
 
@@ -540,7 +549,7 @@ fn claude_desktop_gets_the_prompt_and_the_repo_and_the_issue_is_handled() {
         assert!(prompt.contains(action_instructions(action).unwrap()), "{action:?}");
         assert_eq!(setup.launch_count(), 0);
         assert!(setup.prompt_files().is_empty());
-        assert_eq!(setup.state().issues["2"].status, IssueStatus::Handled);
+        assert_eq!(setup.state().issues["2"].status, IssueStatus::Opened);
     }
 }
 
@@ -559,7 +568,7 @@ fn terminal_in_apply_action_in_works_like_apply_action() {
         setup.prompt_files(),
         vec![setup.data_dir().join("prompts").join("WEB-2-1000.md")]
     );
-    assert_eq!(setup.state().issues["2"].status, IssueStatus::Handled);
+    assert_eq!(setup.state().issues["2"].status, IssueStatus::Opened);
 }
 
 #[test]
@@ -649,13 +658,13 @@ fn assigned_issues_lists_every_status_newest_first() {
         vec![
             ("3".to_string(), IssueStatus::Ignored),
             ("2".to_string(), IssueStatus::Pending),
-            ("1".to_string(), IssueStatus::Handled),
+            ("1".to_string(), IssueStatus::Seen),
         ]
     );
 }
 
 #[test]
-fn an_issue_recorded_on_the_first_check_can_be_opened_from_all_assigned() {
+fn an_issue_recorded_on_the_first_check_can_be_opened_from_mine() {
     let mut setup = Setup::new("watcher-assigned-open");
     setup.watcher.apply_poll(Ok(vec![sample_issue("1")]), 100);
     assert_eq!(setup.watcher.pending_issues(), Ok(Vec::new()));
@@ -673,7 +682,7 @@ fn an_issue_recorded_on_the_first_check_can_be_opened_from_all_assigned() {
         .unwrap();
 
     assert_eq!(setup.desktop_launches().len(), 1);
-    assert_eq!(setup.state().issues["1"].status, IssueStatus::Handled);
+    assert_eq!(setup.state().issues["1"].status, IssueStatus::Opened);
 }
 
 #[test]
@@ -699,7 +708,7 @@ fn templates_with_link_template() -> Templates {
 }
 
 #[test]
-fn a_user_template_opens_the_terminal_with_its_prompt_and_marks_handled() {
+fn a_user_template_opens_the_terminal_with_its_prompt_and_marks_opened() {
     let mut setup = Setup::new("watcher-user-template").with_pending_issue_two();
     setup.watcher.update_templates(templates_with_link_template());
 
@@ -715,7 +724,7 @@ fn a_user_template_opens_the_terminal_with_its_prompt_and_marks_handled() {
         "https://acme.sentry.example/issues/2/\n\nCheck this Sentry issue with the Sentry MCP.\n\nNote from me:\nBe brief."
     ));
     assert_eq!(setup.launch_count(), 1);
-    assert_eq!(setup.state().issues["2"].status, IssueStatus::Handled);
+    assert_eq!(setup.state().issues["2"].status, IssueStatus::Opened);
 }
 
 #[test]
@@ -732,7 +741,7 @@ fn a_user_template_opens_claude_desktop_with_its_prompt() {
     assert_eq!(desktop_launches.len(), 1);
     assert!(desktop_launches[0].1.contains("https://acme.sentry.example/issues/2/"));
     assert!(desktop_launches[0].1.contains("Safety:"));
-    assert_eq!(setup.state().issues["2"].status, IssueStatus::Handled);
+    assert_eq!(setup.state().issues["2"].status, IssueStatus::Opened);
 }
 
 #[test]
@@ -745,7 +754,7 @@ fn template_preview_fills_a_user_template_and_keeps_the_note_placeholder() {
         .unwrap();
     setup.watcher.update_templates(templates);
 
-    let preview = setup.watcher.template_preview("2", &template_id).unwrap();
+    let preview = setup.watcher.template_preview("2", &template_id, None).unwrap();
 
     assert_eq!(preview, format!("WEB-2 in {}: {{note}}", setup.repo_dir().display()));
 }
@@ -784,11 +793,179 @@ fn an_unknown_template_is_an_error_and_changes_nothing() {
         })
     );
     assert_eq!(
-        setup.watcher.template_preview("2", "custom-9"),
+        setup.watcher.template_preview("2", "custom-9", None),
         Err(AppError::UnknownTemplate {
             template_id: "custom-9".to_string()
         })
     );
     assert_eq!(setup.state_file_text(), state_before);
     assert_eq!(setup.launch_count(), 0);
+}
+
+#[test]
+fn opening_someone_elses_issue_is_remembered_but_never_counted_or_notified() {
+    let mut setup = Setup::new("watcher-open-elsewhere").with_pending_issue_two();
+    let mut others_issue = sample_issue("50");
+    others_issue.title = "TypeError: not mine".to_string();
+    others_issue.assignee = Some(sample_person("Robin Vale"));
+
+    setup
+        .watcher
+        .open_sentry_issue(&others_issue, "fix", OpenClaudeIn::Terminal, None, None, 300)
+        .unwrap();
+
+    assert_eq!(setup.launch_count(), 1);
+    let listed = setup.watcher.sentry_issues(&[others_issue]).unwrap();
+    assert_eq!(listed[0].status, Some(IssueStatus::Opened));
+    assert!(!listed[0].can_change_status());
+    let state_text = setup.state_file_text();
+    assert!(state_text.contains("\"50\""), "{state_text}");
+    assert!(!state_text.contains("Robin"), "{state_text}");
+    assert!(!state_text.contains("robin"), "{state_text}");
+    assert!(!state_text.contains("not mine"), "{state_text}");
+
+    let outcome = setup
+        .watcher
+        .apply_poll(Ok(vec![sample_issue("1"), sample_issue("2")]), 400);
+    assert_eq!(outcome.pending_count, 1);
+    assert_eq!(setup.notified_batches(), vec![vec!["2".to_string()]]);
+    assert!(!setup.state().issues.contains_key("50"));
+    assert!(setup.state().opened_elsewhere.contains("50"));
+}
+
+#[test]
+fn an_opened_issue_that_is_later_assigned_to_the_user_still_notifies() {
+    let mut setup = Setup::new("watcher-open-then-assigned");
+    setup.watcher.apply_poll(Ok(Vec::new()), 100);
+    setup
+        .watcher
+        .open_sentry_issue(&sample_issue("50"), "fix", OpenClaudeIn::ClaudeDesktop, None, None, 200)
+        .unwrap();
+
+    let outcome = setup.watcher.apply_poll(Ok(vec![sample_issue("50")]), 300);
+
+    assert_eq!(outcome.pending_count, 1);
+    assert_eq!(setup.notified_batches(), vec![vec!["50".to_string()]]);
+    let listed = setup.watcher.sentry_issues(&[sample_issue("50")]).unwrap();
+    assert_eq!(listed[0].status, Some(IssueStatus::Pending));
+    assert!(listed[0].can_change_status());
+}
+
+#[test]
+fn opening_ones_own_issue_from_a_sentry_view_marks_its_record() {
+    let setup = Setup::new("watcher-open-own").with_pending_issue_two();
+
+    setup
+        .watcher
+        .open_sentry_issue(&sample_issue("2"), "fix", OpenClaudeIn::Terminal, None, None, 300)
+        .unwrap();
+
+    assert_eq!(setup.state().issues["2"].status, IssueStatus::Opened);
+    assert!(setup.state().opened_elsewhere.is_empty());
+}
+
+#[test]
+fn a_sentry_issue_that_cannot_be_opened_is_not_remembered() {
+    let setup = Setup::new("watcher-open-unmapped");
+    let mut unmapped_issue = sample_issue("50");
+    unmapped_issue.project = "billing".to_string();
+
+    let result = setup
+        .watcher
+        .open_sentry_issue(&unmapped_issue, "fix", OpenClaudeIn::Terminal, None, None, 300);
+
+    assert!(matches!(result, Err(AppError::UnmappedProject { .. })));
+    assert_eq!(setup.launch_count(), 0);
+    assert!(setup.state().opened_elsewhere.is_empty());
+}
+
+#[test]
+fn a_page_for_the_window_needs_a_token_and_changes_no_state() {
+    let setup = Setup::new("watcher-page").with_pending_issue_two();
+    let state_before = setup.state_file_text();
+    let issue_source = FakeIssueSource {
+        issues: vec![sample_issue("50"), sample_issue("51")],
+        fail_with: None,
+        ..FakeIssueSource::default()
+    };
+    let secret_store = FakeSecretStore::default();
+    let listing = IssueListing {
+        scope: ListingScope::Everyone,
+        filters: IssueFilters::default(),
+        sort: IssueSort::ViewOrder,
+        known_projects: Vec::new(),
+    };
+    let fetch = || fetch_issue_page(&issue_source, &secret_store, setup.watcher.settings(), &listing, None);
+
+    assert_eq!(fetch(), Err(AppError::NotSetUp));
+    *secret_store.token.lock().unwrap() = Some("test-token".to_string());
+    assert_eq!(fetch().unwrap().issues.len(), 2);
+
+    assert_eq!(setup.state_file_text(), state_before);
+    assert_eq!(setup.notified_batches().len(), 1);
+}
+
+#[test]
+fn all_own_matches_are_read_page_by_page() {
+    let setup = Setup::new("watcher-matches").with_pending_issue_two();
+    let issue_source = FakeIssueSource {
+        issues: (1..=250).map(|number| sample_issue(&number.to_string())).collect(),
+        ..FakeIssueSource::default()
+    };
+    let secret_store = FakeSecretStore {
+        token: Mutex::new(Some("test-token".to_string())),
+    };
+    let listing = IssueListing {
+        scope: ListingScope::OwnMatches,
+        filters: IssueFilters::default(),
+        sort: IssueSort::ViewOrder,
+        known_projects: Vec::new(),
+    };
+
+    let matches = fetch_own_matches(&issue_source, &secret_store, setup.watcher.settings(), &listing).unwrap();
+
+    assert_eq!(matches.issues.len(), 250);
+    assert_eq!(matches.next_cursor, None);
+}
+
+#[test]
+fn a_refresh_updates_the_users_own_issue_and_nothing_else() {
+    let mut setup = Setup::new("watcher-refresh").with_pending_issue_two();
+    let before = setup.state();
+    let batches_before = setup.notified_batches();
+    let mut refreshed = sample_issue("2");
+    refreshed.title = "New title".to_string();
+    refreshed.count = Some(99);
+    refreshed.priority = Some(Priority::High);
+    refreshed.sentry_status = Some(SentryStatus::Resolved);
+
+    assert_eq!(setup.watcher.apply_refresh(&refreshed), Ok(true));
+
+    let after = setup.state();
+    let record = &after.issues["2"];
+    assert_eq!(record.title, "New title");
+    assert_eq!(record.event_count, Some(99));
+    assert_eq!(record.priority, Some(Priority::High));
+    assert_eq!(record.sentry_status, Some(SentryStatus::Resolved));
+    assert_eq!(record.status, before.issues["2"].status);
+    assert_eq!(record.first_seen_by_app, before.issues["2"].first_seen_by_app);
+    assert_eq!(after.issues.len(), before.issues.len());
+    assert_eq!(setup.notified_batches(), batches_before);
+    let preview = setup.watcher.prompt_preview("2", Action::Fix).unwrap().unwrap();
+    assert!(
+        preview.contains("New title") && preview.contains("Events: 99"),
+        "{preview}"
+    );
+}
+
+#[test]
+fn a_refresh_of_someone_elses_issue_saves_nothing() {
+    let mut setup = Setup::new("watcher-refresh-other").with_pending_issue_two();
+    let saved_before = setup.state_file_text();
+    let mut issue = sample_issue("50");
+    issue.assignee = Some(sample_person("Robin Vale"));
+
+    assert_eq!(setup.watcher.apply_refresh(&issue), Ok(false));
+
+    assert_eq!(setup.state_file_text(), saved_before);
 }

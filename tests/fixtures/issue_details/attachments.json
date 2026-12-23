@@ -1,0 +1,11 @@
+[
+  {
+    "id": "1",
+    "event_id": "4f1c9e0b7a2d4c58b6e3d1f0a9c87b65",
+    "type": "event.attachment",
+    "name": "checkout-state.json",
+    "mimetype": "application/json",
+    "size": 2310,
+    "dateCreated": "2026-12-23T14:41:57Z"
+  }
+]

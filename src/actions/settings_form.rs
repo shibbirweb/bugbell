@@ -1,6 +1,8 @@
 use std::ops::RangeInclusive;
 use std::path::PathBuf;
 
+use crate::actions::remember_views::IssueViews;
+use crate::config::quiet_hours::{QuietHours, TimeOfDay};
 use crate::config::settings::{
     OpenClaudeIn, Settings, clamp_issues_per_load, format_project_mappings, parse_project_mappings,
 };
@@ -13,6 +15,10 @@ pub struct SettingsForm {
     pub org_slug: String,
     pub poll_minutes: i32,
     pub snooze_minutes: i32,
+    pub notify_changes: bool,
+    pub has_quiet_hours: bool,
+    pub quiet_from: String,
+    pub quiet_to: String,
     pub claude_command: String,
     pub open_claude_in: OpenClaudeIn,
     pub start_at_login: bool,
@@ -26,6 +32,10 @@ pub fn form_from_settings(settings: &Settings) -> SettingsForm {
         org_slug: settings.org_slug.clone(),
         poll_minutes: i32::try_from(settings.poll_minutes).unwrap_or(i32::MAX),
         snooze_minutes: i32::try_from(settings.snooze_minutes).unwrap_or(i32::MAX),
+        notify_changes: settings.notify_changes,
+        has_quiet_hours: settings.quiet_hours.is_on,
+        quiet_from: settings.quiet_hours.from.to_string(),
+        quiet_to: settings.quiet_hours.to.to_string(),
         claude_command: settings.claude_command.clone(),
         open_claude_in: settings.open_claude_in,
         start_at_login: settings.start_at_login,
@@ -35,7 +45,7 @@ pub fn form_from_settings(settings: &Settings) -> SettingsForm {
 }
 
 /// Checks the form and turns it into settings. A blank Sentry URL means sentry.io; minutes below 1 become 1; issues
-/// per load are kept within 5 to 100.
+/// per load are kept within 5 to 100. The form knows nothing of the Issue window's filters, so they are left empty.
 pub fn settings_from_form(form: &SettingsForm) -> Result<Settings, AppError> {
     let mut sentry_base_url = form.sentry_base_url.trim().trim_end_matches('/').to_string();
     if sentry_base_url.is_empty() {
@@ -63,12 +73,35 @@ pub fn settings_from_form(form: &SettingsForm) -> Result<Settings, AppError> {
         org_slug: form.org_slug.trim().to_string(),
         poll_minutes: at_least_one_minute(form.poll_minutes),
         snooze_minutes: at_least_one_minute(form.snooze_minutes),
+        notify_changes: form.notify_changes,
+        quiet_hours: quiet_hours_from_form(form)?,
         claude_command: claude_command.to_string(),
         open_claude_in: form.open_claude_in,
         start_at_login: form.start_at_login,
         issues_per_load: clamp_issues_per_load(u32::try_from(form.issues_per_load).unwrap_or(0)),
         projects,
+        issue_views: IssueViews::default(),
     })
+}
+
+/// Switched off, times that cannot be read become the usual ones, because their fields are hidden.
+fn quiet_hours_from_form(form: &SettingsForm) -> Result<QuietHours, AppError> {
+    let from = TimeOfDay::parse(&form.quiet_from);
+    let to = TimeOfDay::parse(&form.quiet_to);
+    let refusal = |message: &str| AppError::InvalidSetting {
+        setting: "Quiet hours".to_string(),
+        message: message.to_string(),
+    };
+    match (from, to) {
+        (Some(from), Some(to)) if from != to || !form.has_quiet_hours => Ok(QuietHours {
+            is_on: form.has_quiet_hours,
+            from,
+            to,
+        }),
+        (Some(_), Some(_)) => Err(refusal("must start and end at different times")),
+        _ if form.has_quiet_hours => Err(refusal("must be times such as 20:00 and 09:00")),
+        _ => Ok(QuietHours::default()),
+    }
 }
 
 /// Reads a number field. Anything but a whole number in the range is refused, so a typing mistake is never saved as some

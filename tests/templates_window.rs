@@ -198,8 +198,8 @@ fn a_click_on_a_variable_copies_it(cx: &mut TestAppContext) {
     let test = TemplatesTest::open(cx);
     test.act(cx, |window, cx| {
         assert_eq!(window.find(("variable", 0_usize)).label(), Some("{link}"));
-        assert!(window.try_find(("variable", 13_usize)).is_some());
-        assert!(window.try_find(("variable", 14_usize)).is_none());
+        assert!(window.try_find(("variable", 27_usize)).is_some());
+        assert!(window.try_find(("variable", 28_usize)).is_none());
         window.click(("variable", 0_usize), cx);
     });
     let copied_text = cx.read_from_clipboard().and_then(|item| item.text());

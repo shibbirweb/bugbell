@@ -1,0 +1,18 @@
+{
+  "committers": [
+    {
+      "author": {
+        "id": "robin",
+        "name": "Robin Vale",
+        "email": "robin.vale@example.com"
+      },
+      "commits": [
+        {
+          "id": "9d2e7c41",
+          "message": "Expire carts after 30 minutes",
+          "dateCreated": "2026-12-19T13:20:00Z"
+        }
+      ]
+    }
+  ]
+}

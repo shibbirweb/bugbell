@@ -16,7 +16,7 @@ const promises = [
   },
   {
     title: "Stays on your Mac",
-    text: "No server, no account and no analytics. Settings, state and prompt files sit in the app data folder on your machine.",
+    text: "No server, no account and no analytics. Settings, state and prompt files sit in the app data folder on your machine. What the Details tab shows is only held in memory.",
     icon: HardDrive,
   },
 ];

@@ -29,27 +29,30 @@ The folders follow the Laravel Rust starter's layout and style (without using th
 |---|---|
 | `Cargo.toml` | `[lib] name = "app"`, so tests import `app::...` |
 | `rustfmt.toml` | `max_width = 120` |
-| `.github/workflows/` | `ci.yml`, `release.yml` |
+| `.github/workflows/` | `ci.yml` (tests, window images, both macOS builds), `release.yml` (the only way to release), `pages.yml` (the website) |
+| `.github/scripts/` | `changelog-section.sh`: checks `CHANGELOG.md` and cuts the release notes |
 | `resources/icons/` | tray and app icons |
+| `resources/readme/` | README pictures: window images made by `tests/window_images.rs`, the diagram, the menu bar |
 | `resources/skill/SKILL.md` | the Claude Code skill shipped to users (uses the MCP tools) |
 | `resources/macos/Info.plist` | bundle template |
 | `scripts/bundle-macos.sh` | builds the macOS `.app` |
 | `src/main.rs` | dispatch only: no argument runs the tray app, `mcp` runs `console/mcp.rs` |
 | `src/app.rs` | `configure()`: builds the services and the Watcher and wires them (composition root) |
 | `src/lib.rs` | declares the modules |
-| `src/config/` | `settings.rs` (Settings, ProjectMapping, load and save, mapping parser), `paths.rs` (app folders) |
-| `src/models/` | `issue.rs`: Issue, IssueStatus, IssueRecord, AppState and the state file load and save |
+| `src/config/` | `settings.rs` (Settings, ProjectMapping, load and save, mapping parser), `quiet_hours.rs` (QuietHours, TimeOfDay), `templates.rs` (prompt templates), `paths.rs` (app folders) |
+| `src/models/` | `issue.rs`: Issue, IssueStatus, IssueRecord, AppState and the state file load and save. `event.rs`: an issue's latest event, in memory only. `event_details.rs`, `issue_details.rs`: everything the Details tab shows, which must never reach a prompt, a file or the MCP server. `history.rs`: when Claude was started for an issue |
 | `src/actions/` | domain operations, pure where possible (`reconcile_assignments.rs`, `build_prompt.rs`, ...) |
-| `src/services/` | `sentry.rs`, `keychain.rs`, `notifier.rs`, `terminal.rs` (each with its trait when tests need a fake), `watcher.rs` |
+| `src/services/` | `sentry.rs`, `sentry_event.rs` (reads the event JSON), `sentry_details.rs` and `sentry_details_json.rs` (the Details tab only), `keychain.rs`, `notifier.rs` and `mac_notification.rs` (notifications and the clicks on them), `terminal.rs`, `claude_desktop.rs`, `login_item.rs`, `opener.rs` (each with its trait when tests need a fake), `watcher.rs` |
 | `src/jobs/` | `check_assignments.rs`: the poll thread |
 | `src/console/` | `mcp.rs`: the stdio MCP server command |
 | `src/ui/` | GPUI code only: `mod.rs` (event loop, `UiContext`), `tray.rs`, `theme.rs`, `windows/` (one file per window, and the parts they share) |
 | `src/support/` | `action.rs` (Action enum), `errors.rs` (AppError), `json_file.rs` (JSON file read and atomic write) |
 | `src/testing.rs` | shared test setup and fakes |
 | `tests/` | one file per feature (`reconcile.rs`, `issue_state.rs`, `settings.rs`, ...) |
+| `website/` | the landing page (Next.js, built and published by `pages.yml`; the app never uses it) |
 | `dist/` | kept build outputs (git-ignored) |
 
-There is no web server or database. Runtime files (`settings.json`, `state.json`, prompt files) live in the system
+There is no web server or database. Runtime files (`settings.json`, `templates.json`, `state.json`, prompt files) live in the system
 app data folder from `directories::ProjectDirs::from("io.github", "shibbirweb", "bugbell")`. The Sentry token lives
 only in the system keychain (service `bugbell`, account `sentry-token`).
 

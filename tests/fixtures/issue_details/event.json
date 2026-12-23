@@ -1,0 +1,317 @@
+{
+  "id": "4f1c9e0b7a2d4c58b6e3d1f0a9c87b65",
+  "eventID": "4f1c9e0b7a2d4c58b6e3d1f0a9c87b65",
+  "dateCreated": "2026-12-23T14:41:55Z",
+  "dateReceived": "2026-12-23T14:41:56Z",
+  "previousEventID": "0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+  "nextEventID": null,
+  "title": "TypeError: Cannot read properties of undefined (reading 'total')",
+  "platform": "node",
+  "type": "error",
+  "size": 18432,
+  "dist": null,
+  "release": {
+    "version": "web-backend@2.14.0",
+    "shortVersion": "2.14.0"
+  },
+  "sdk": {
+    "name": "sentry.javascript.node",
+    "version": "9.4.0"
+  },
+  "errors": [],
+  "packages": {
+    "framework": "5.1.0",
+    "money": "2.0.3"
+  },
+  "user": {
+    "id": "7301",
+    "username": "noor.demo",
+    "email": "noor@example.com",
+    "ip_address": "203.0.113.24",
+    "name": null,
+    "data": {}
+  },
+  "tags": [
+    {
+      "key": "browser",
+      "value": "Chrome 143.0"
+    },
+    {
+      "key": "environment",
+      "value": "production"
+    },
+    {
+      "key": "os",
+      "value": "Windows 11"
+    },
+    {
+      "key": "release",
+      "value": "web-backend@2.14.0"
+    },
+    {
+      "key": "server_name",
+      "value": "web-2"
+    }
+  ],
+  "contexts": {
+    "browser": {
+      "name": "Chrome",
+      "version": "143.0",
+      "type": "browser"
+    },
+    "os": {
+      "name": "Windows",
+      "version": "11",
+      "type": "os"
+    },
+    "device": {
+      "family": "Desktop",
+      "arch": "x86_64",
+      "type": "device"
+    }
+  },
+  "context": {
+    "cart_size": 2,
+    "payment_method": "card"
+  },
+  "entries": [
+    {
+      "type": "exception",
+      "data": {
+        "values": [
+          {
+            "type": "LookupError",
+            "value": "No cart for order ORD-1042",
+            "mechanism": {
+              "type": "chained",
+              "handled": true
+            },
+            "stacktrace": {
+              "frames": [
+                {
+                  "filename": "app/services/carts.js",
+                  "function": "get",
+                  "lineNo": 19,
+                  "colNo": 7,
+                  "inApp": true,
+                  "context": [
+                    [
+                      18,
+                      "  if (!cartId) {"
+                    ],
+                    [
+                      19,
+                      "    throw new LookupError(`No cart for order ${orderId}`);"
+                    ],
+                    [
+                      20,
+                      "  }"
+                    ]
+                  ],
+                  "vars": null
+                }
+              ]
+            }
+          },
+          {
+            "type": "TypeError",
+            "value": "Cannot read properties of undefined (reading 'total')",
+            "mechanism": {
+              "type": "middleware",
+              "handled": false
+            },
+            "stacktrace": {
+              "frames": [
+                {
+                  "filename": "node_modules/framework/server.js",
+                  "function": "handleRequest",
+                  "lineNo": 88,
+                  "colNo": 5,
+                  "inApp": false,
+                  "context": [],
+                  "vars": null
+                },
+                {
+                  "filename": "node_modules/framework/router.js",
+                  "function": "dispatch",
+                  "lineNo": 301,
+                  "colNo": 12,
+                  "inApp": false,
+                  "context": [],
+                  "vars": null
+                },
+                {
+                  "filename": "app/controllers/checkout_controller.js",
+                  "function": "placeOrder",
+                  "lineNo": 27,
+                  "colNo": 18,
+                  "inApp": true,
+                  "context": [
+                    [
+                      25,
+                      "async function placeOrder(request, response) {"
+                    ],
+                    [
+                      26,
+                      "  const order = await orders.find(request.body.orderId);"
+                    ],
+                    [
+                      27,
+                      "  const total = calculateOrderTotal(order);"
+                    ],
+                    [
+                      28,
+                      "  response.json({ total });"
+                    ],
+                    [
+                      29,
+                      "}"
+                    ]
+                  ],
+                  "vars": {
+                    "order": {
+                      "id": "ORD-1042",
+                      "cartId": null,
+                      "items": [
+                        {
+                          "sku": "TEA-250",
+                          "quantity": 2
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "filename": "node_modules/framework/cache.js",
+                  "function": "remember",
+                  "lineNo": 54,
+                  "colNo": 9,
+                  "inApp": false,
+                  "context": [],
+                  "vars": null
+                },
+                {
+                  "filename": "app/services/checkout.js",
+                  "function": "calculateOrderTotal",
+                  "lineNo": 42,
+                  "colNo": 22,
+                  "inApp": true,
+                  "context": [
+                    [
+                      40,
+                      "function calculateOrderTotal(order) {"
+                    ],
+                    [
+                      41,
+                      "  const cart = carts.get(order.cartId);"
+                    ],
+                    [
+                      42,
+                      "  const amount = cart.total;"
+                    ],
+                    [
+                      43,
+                      "  return amount + order.shipping;"
+                    ],
+                    [
+                      44,
+                      "}"
+                    ]
+                  ],
+                  "vars": {
+                    "cart": "undefined",
+                    "order.shipping": 4.5
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": "breadcrumbs",
+      "data": {
+        "values": [
+          {
+            "timestamp": "2026-12-23T14:41:20Z",
+            "type": "navigation",
+            "category": "navigation",
+            "level": "info",
+            "message": null,
+            "data": {
+              "from": "/cart",
+              "to": "/checkout"
+            }
+          },
+          {
+            "timestamp": "2026-12-23T14:41:48Z",
+            "type": "http",
+            "category": "fetch",
+            "level": "info",
+            "message": null,
+            "data": {
+              "method": "GET",
+              "url": "/api/carts/881",
+              "status_code": 404
+            }
+          },
+          {
+            "timestamp": "2026-12-23T14:41:49Z",
+            "type": "default",
+            "category": "cart",
+            "level": "warning",
+            "message": "Cart 881 has expired",
+            "data": null
+          },
+          {
+            "timestamp": "2026-12-23T14:41:54Z",
+            "type": "user",
+            "category": "ui.click",
+            "level": "info",
+            "message": "button#place-order",
+            "data": null
+          }
+        ]
+      }
+    },
+    {
+      "type": "request",
+      "data": {
+        "method": "POST",
+        "url": "https://shop.example.com/checkout",
+        "query": [
+          [
+            "step",
+            "payment"
+          ],
+          [
+            "coupon",
+            "WINTER"
+          ]
+        ],
+        "data": {
+          "orderId": "ORD-1042",
+          "shipping": "express"
+        },
+        "headers": [
+          [
+            "Content-Type",
+            "application/json"
+          ],
+          [
+            "User-Agent",
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/143.0"
+          ]
+        ],
+        "cookies": [
+          [
+            "session",
+            "[Filtered]"
+          ]
+        ],
+        "env": {}
+      }
+    }
+  ]
+}

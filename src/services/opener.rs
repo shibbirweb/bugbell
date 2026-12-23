@@ -3,20 +3,28 @@ use std::process::Command;
 use crate::services::terminal::CommandSpec;
 use crate::support::errors::AppError;
 
-/// Opens an issue's Sentry page in the default browser.
-pub fn open_link(link: &str) -> Result<(), AppError> {
-    let command_spec = open_link_command(link)?;
-    let mut child = Command::new(&command_spec.program)
-        .args(&command_spec.args)
-        .spawn()
-        .map_err(|error| AppError::LaunchFailed {
-            program: command_spec.program.clone(),
-            message: error.to_string(),
-        })?;
-    std::thread::spawn(move || {
-        let _ = child.wait();
-    });
-    Ok(())
+/// Opens a Sentry page in the default browser: the system opener in the app, a recorder in tests.
+pub trait LinkOpener {
+    fn open(&self, link: &str) -> Result<(), AppError>;
+}
+
+pub struct SystemLinkOpener;
+
+impl LinkOpener for SystemLinkOpener {
+    fn open(&self, link: &str) -> Result<(), AppError> {
+        let command_spec = open_link_command(link)?;
+        let mut child = Command::new(&command_spec.program)
+            .args(&command_spec.args)
+            .spawn()
+            .map_err(|error| AppError::LaunchFailed {
+                program: command_spec.program.clone(),
+                message: error.to_string(),
+            })?;
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+        Ok(())
+    }
 }
 
 /// The system opener for a web link. Only `http` and `https` links are opened, so a link from a Sentry response

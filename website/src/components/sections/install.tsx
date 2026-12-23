@@ -13,7 +13,7 @@ const installSteps = [
   },
   {
     title: "Open it once",
-    text: "Move Bugbell.app to Applications. It is signed ad hoc, not notarized, so macOS asks first: Control-click the app and choose Open, or allow it in System Settings, Privacy and Security.",
+    text: "Move Bugbell.app to Applications. It is signed ad hoc, not notarized, so macOS blocks the first open: click Done, then Open Anyway in System Settings, Privacy & Security.",
   },
   {
     title: "Add your token",

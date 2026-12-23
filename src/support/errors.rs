@@ -1,6 +1,10 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use jiff::tz::TimeZone;
+
+use crate::actions::describe_issue::clock_time;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AppError {
     Io { path: PathBuf, message: String },
@@ -18,6 +22,12 @@ pub enum AppError {
     SentryTokenRejected,
     SentryMissingScope,
     SentryOrgNotFound { org_slug: String },
+    SentryIssueNotFound,
+    SentryIssueMerged { short_id: String },
+    SentryNoEvent,
+    SentryEnvironmentNotFound,
+    SentryQueryRefused { reason: String },
+    SentryRateLimited { resets_at: Option<i64> },
     SentryStatus { status: u16 },
     SentryNetwork { message: String },
     SentryResponse { message: String },
@@ -69,6 +79,32 @@ impl fmt::Display for AppError {
                 formatter,
                 "Sentry organization \"{org_slug}\" was not found (HTTP 404): check the org slug and the Sentry URL"
             ),
+            AppError::SentryIssueNotFound => write!(
+                formatter,
+                "Sentry does not have this issue any more (HTTP 404): it was deleted, or the token cannot read it"
+            ),
+            AppError::SentryIssueMerged { short_id } => {
+                write!(formatter, "this issue was merged into {short_id} in Sentry")
+            }
+            AppError::SentryNoEvent => write!(formatter, "Sentry has no event for this issue (HTTP 404)"),
+            AppError::SentryEnvironmentNotFound => write!(
+                formatter,
+                "Sentry found nothing to search (HTTP 404): check the environment in the filters, then the org slug"
+            ),
+            AppError::SentryQueryRefused { reason } if reason.is_empty() => {
+                write!(formatter, "Sentry refused the request (HTTP 400)")
+            }
+            AppError::SentryQueryRefused { reason } => {
+                write!(formatter, "Sentry refused the request (HTTP 400): {reason}")
+            }
+            AppError::SentryRateLimited { resets_at } => {
+                write!(formatter, "Sentry got too many requests (HTTP 429): ")?;
+                // The clock shows no seconds, so the next full minute is the first one that is surely late enough.
+                match resets_at.map(|resets_at| clock_time(resets_at.saturating_add(59), TimeZone::system())) {
+                    Some(clock_time) if !clock_time.is_empty() => write!(formatter, "try again at {clock_time}"),
+                    _ => write!(formatter, "try again in a minute"),
+                }
+            }
             AppError::SentryStatus { status } => {
                 write!(formatter, "Sentry answered with HTTP {status}, try again later")
             }

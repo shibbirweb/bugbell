@@ -156,15 +156,19 @@ jobs:
   macos:
     name: build macOS (${{ matrix.arch }})
     needs: prepare
-    runs-on: macos-latest
+    runs-on: ${{ matrix.runner }}
+    # GitHub often has no arm64 Mac free. Only the arm64 build waits for one, and losing it keeps the
+    # other build: "Re-run failed jobs" then repeats only what is missing.
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         include:
           - target: aarch64-apple-darwin
             arch: arm64
+            runner: macos-latest
           - target: x86_64-apple-darwin
             arch: x86_64
+            runner: macos-26-intel
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
       TARGET: ${{ matrix.target }}
@@ -220,19 +224,21 @@ jobs:
           name: release-macos-${{ matrix.arch }}
           path: release/
           if-no-files-found: error
+          overwrite: true
 
       - uses: actions/upload-artifact@v7
         with:
           name: binary-macos-${{ matrix.arch }}
           path: target/${{ matrix.target }}/release/bugbell
           if-no-files-found: error
+          overwrite: true
 
   universal:
     name: build macOS (universal)
     needs:
       - prepare
       - macos
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:
@@ -276,6 +282,7 @@ jobs:
           name: release-macos-universal
           path: release/
           if-no-files-found: error
+          overwrite: true
 
   # Off until the Windows rollout. To turn it on, delete `if: false` and add `windows` to the
   # publish job's `needs`. It uploads Bugbell-<version>-windows-x86_64.zip holding bugbell.exe.

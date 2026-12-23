@@ -83,3 +83,26 @@ fn review_issues_shows_the_new_count_only_when_issues_wait() {
     watch_status.pending_count = 3;
     assert_eq!(watch_status.review_label(), "Review issues (3 new)");
 }
+
+#[test]
+fn quiet_hours_say_until_when_but_an_error_and_a_pause_come_first() {
+    let mut watch_status = WatchStatus {
+        quiet_until: Some("09:00".to_string()),
+        ..WatchStatus::default()
+    };
+    assert_eq!(watch_status.status_line(), "Checking Sentry...");
+
+    watch_status.record_poll(PollOutcome {
+        pending_count: 2,
+        last_error: None,
+    });
+    assert_eq!(watch_status.status_line(), "Quiet until 09:00");
+    assert_eq!(watch_status.tooltip(), "Bugbell: Quiet until 09:00");
+    assert_eq!(watch_status.review_label(), "Review issues (2 new)");
+    assert_eq!(watch_status.tray_title(), Some("2".to_string()));
+
+    watch_status.last_error = Some("cannot reach Sentry".to_string());
+    assert_eq!(watch_status.status_line(), "cannot reach Sentry");
+    watch_status.is_paused = true;
+    assert_eq!(watch_status.status_line(), "Paused");
+}

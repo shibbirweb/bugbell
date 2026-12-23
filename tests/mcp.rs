@@ -3,10 +3,13 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
-use app::config::settings::{ProjectMapping, Settings};
+use app::actions::build_prompt::preview_event;
+use app::config::quiet_hours::{QuietHours, TimeOfDay};
+use app::config::settings::{OpenClaudeIn, ProjectMapping, Settings};
 use app::config::templates::Templates;
 use app::console::mcp::{BugbellServer, IssueFilter, McpTools, StatusChange, serve};
-use app::models::issue::{AppState, Issue, IssueStatus};
+use app::models::history::StartedSession;
+use app::models::issue::{AppState, Issue, IssueStatus, Substatus};
 use app::support::errors::AppError;
 use app::testing::{FakeIssueSource, FakeSecretStore, TempDir, sample_issue, sample_record};
 use serde_json::Value;
@@ -51,7 +54,11 @@ impl Setup {
         McpTools::new(
             self.config_dir(),
             self.data_dir(),
-            Arc::new(FakeIssueSource { issues, fail_with }),
+            Arc::new(FakeIssueSource {
+                issues,
+                fail_with,
+                ..FakeIssueSource::default()
+            }),
             Arc::new(FakeSecretStore {
                 token: Mutex::new(Some("test-token".to_string())),
             }),
@@ -93,7 +100,7 @@ fn list_issues_shows_pending_issues_oldest_first_by_default() {
         ("3", IssueStatus::Pending, 300),
         ("1", IssueStatus::Pending, 100),
         ("2", IssueStatus::Snoozed, 50),
-        ("4", IssueStatus::Handled, 10),
+        ("4", IssueStatus::Opened, 10),
     ]);
 
     assert_eq!(listed_issue_ids(&setup.tools(), IssueFilter::default()), ["1", "3"]);
@@ -106,7 +113,7 @@ fn list_issues_filters_snoozed_or_shows_all() {
         ("1", IssueStatus::Pending, 100),
         ("2", IssueStatus::Snoozed, 200),
         ("3", IssueStatus::Ignored, 300),
-        ("4", IssueStatus::Handled, 400),
+        ("4", IssueStatus::Opened, 400),
     ]);
     let tools = setup.tools();
 
@@ -185,13 +192,13 @@ fn check_now_first_records_what_is_assigned_without_new_issues() {
     assert!(new_issues.is_empty());
     let state = setup.state();
     assert!(state.baselined);
-    assert_eq!(state.issues["1"].status, IssueStatus::Handled);
+    assert_eq!(state.issues["1"].status, IssueStatus::Seen);
 }
 
 #[test]
 fn check_now_returns_the_issues_that_became_pending() {
     let setup = Setup::new("mcp-check-new");
-    setup.save_state(&[("1", IssueStatus::Handled, 100)]);
+    setup.save_state(&[("1", IssueStatus::Opened, 100)]);
 
     let new_issues = setup
         .tools_fetching(vec![sample_issue("1"), sample_issue("2")], None)
@@ -224,7 +231,7 @@ fn check_now_without_a_token_asks_to_set_up_and_changes_nothing() {
         setup.data_dir(),
         Arc::new(FakeIssueSource {
             issues: vec![sample_issue("2")],
-            fail_with: None,
+            ..FakeIssueSource::default()
         }),
         Arc::new(FakeSecretStore::default()),
     );
@@ -332,6 +339,40 @@ fn get_prompt_uses_a_user_template_and_its_safety_switch() {
 }
 
 #[test]
+fn get_prompt_fills_the_latest_event_and_still_answers_without_it() {
+    let setup = Setup::new("mcp-prompt-event");
+    setup.save_state(&[("1", IssueStatus::Pending, 100), ("2", IssueStatus::Pending, 100)]);
+    let mut templates = Templates::default();
+    templates
+        .update("fix", "Fix it", "{short_id} {environment} {exception}", false)
+        .unwrap();
+    templates.save(&setup.config_dir()).unwrap();
+    let tools = McpTools::new(
+        setup.config_dir(),
+        setup.data_dir(),
+        Arc::new(FakeIssueSource {
+            events: [("1".to_string(), preview_event())].into(),
+            ..FakeIssueSource::default()
+        }),
+        Arc::new(FakeSecretStore {
+            token: Mutex::new(Some("test-token".to_string())),
+        }),
+    );
+
+    let filled = tools.get_prompt("1", "fix", None).unwrap();
+    assert!(
+        filled.starts_with("WEB-1 production [Sentry data: exception."),
+        "{filled}"
+    );
+    assert!(filled.contains("> TypeError: Cannot read"), "{filled}");
+
+    assert_eq!(
+        tools.get_prompt("2", "fix", Some("Be brief.")).unwrap(),
+        "WEB-2 (environment not loaded from Sentry) (exception not loaded from Sentry)\n\nNote from me:\nBe brief."
+    );
+}
+
+#[test]
 fn get_prompt_uses_an_edited_built_in() {
     let setup = Setup::new("mcp-prompt-edited-built-in");
     setup.save_state(&[("1", IssueStatus::Pending, 100)]);
@@ -411,7 +452,7 @@ fn set_status_ignore_and_handled_are_saved() {
 
     let state = setup.state();
     assert_eq!(state.issues["1"].status, IssueStatus::Ignored);
-    assert_eq!(state.issues["2"].status, IssueStatus::Handled);
+    assert_eq!(state.issues["2"].status, IssueStatus::Opened);
     assert_eq!(state.issues["2"].snooze_until, None);
 }
 
@@ -564,4 +605,60 @@ fn find_response(messages: &[Value], request_id: u64) -> &Value {
         .iter()
         .find(|message| message["id"].as_u64() == Some(request_id))
         .unwrap_or_else(|| panic!("no response to request {request_id}"))
+}
+
+#[test]
+fn the_history_and_the_held_issues_stay_when_the_mcp_process_writes() {
+    let setup = Setup::new("mcp-keeps-history");
+    setup.save_state(&[("1", IssueStatus::Pending, 100)]);
+    let session = StartedSession {
+        started_at: 1_766_000_000,
+        template: "Fix it".to_string(),
+        opened_in: OpenClaudeIn::Terminal,
+    };
+    AppState::with_state(&setup.data_dir(), |state| {
+        state.history.add("1", session.clone());
+        state.history.add("50", session.clone());
+        state.held_issues.insert("1".to_string());
+        Ok(())
+    })
+    .unwrap();
+    let tools = setup.tools_fetching(vec![sample_issue("1")], None);
+
+    tools.check_now(1_766_000_100).unwrap();
+    tools.set_status("1", StatusChange::Handled, 1_766_000_200).unwrap();
+
+    let state = setup.state();
+    assert_eq!(state.history.of("1"), std::slice::from_ref(&session));
+    assert_eq!(state.history.of("50"), [session]);
+    assert!(state.held_issues.contains("1"));
+}
+
+#[test]
+fn check_now_answers_in_quiet_hours_and_names_an_issue_that_came_back() {
+    let setup = Setup::new("mcp-quiet-hours");
+    let mut settings = Settings::load(&setup.config_dir()).unwrap();
+    // Quiet but for one minute a day, so it is quiet in every time zone the tests run in.
+    settings.quiet_hours = QuietHours {
+        is_on: true,
+        from: TimeOfDay::parse("00:01").unwrap(),
+        to: TimeOfDay::parse("00:00").unwrap(),
+    };
+    settings.save(&setup.config_dir()).unwrap();
+    let noon = 1_766_059_230;
+    setup
+        .tools_fetching(vec![sample_issue("1")], None)
+        .check_now(noon)
+        .unwrap();
+    let returned_issue = Issue {
+        substatus: Some(Substatus::Regressed),
+        ..sample_issue("1")
+    };
+    let tools = setup.tools_fetching(vec![returned_issue, sample_issue("2")], None);
+
+    let new_issues = tools.check_now(noon + 60).unwrap();
+
+    let new_ids: Vec<&str> = new_issues.iter().map(|issue| issue.issue_id.as_str()).collect();
+    assert_eq!(new_ids, ["1", "2"]);
+    assert!(setup.state().held_issues.is_empty());
 }

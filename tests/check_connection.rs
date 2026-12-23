@@ -1,9 +1,11 @@
 use std::sync::Mutex;
 
 use app::actions::check_connection::{check_connection, connection_message};
+use app::actions::filter_issues::IssueListing;
 use app::config::settings::Settings;
+use app::models::event::Event;
 use app::models::issue::Issue;
-use app::services::sentry::IssueSource;
+use app::services::sentry::{IssuePage, IssueSource};
 use app::support::errors::AppError;
 use app::testing::{FakeIssueSource, FakeSecretStore, sample_issue};
 
@@ -17,6 +19,28 @@ impl IssueSource for TokenRecordingSource {
     fn fetch_assigned(&self, _settings: &Settings, token: &str) -> Result<Vec<Issue>, AppError> {
         self.tokens.lock().unwrap().push(token.to_string());
         Ok(vec![sample_issue("1")])
+    }
+
+    fn fetch_page(
+        &self,
+        _settings: &Settings,
+        _token: &str,
+        _listing: &IssueListing,
+        _cursor: Option<&str>,
+    ) -> Result<IssuePage, AppError> {
+        Ok(IssuePage::default())
+    }
+
+    fn fetch_issue(&self, _settings: &Settings, _token: &str, _issue_id: &str) -> Result<Issue, AppError> {
+        Err(AppError::SentryIssueNotFound)
+    }
+
+    fn fetch_latest_event(&self, _settings: &Settings, _token: &str, _issue_id: &str) -> Result<Event, AppError> {
+        Err(AppError::SentryNoEvent)
+    }
+
+    fn fetch_environments(&self, _settings: &Settings, _token: &str) -> Result<Vec<String>, AppError> {
+        Ok(Vec::new())
     }
 }
 

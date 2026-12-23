@@ -1,8 +1,13 @@
 pub mod claude_desktop;
 pub mod keychain;
 pub mod login_item;
+#[cfg(target_os = "macos")]
+pub mod mac_notification;
 pub mod notifier;
 pub mod opener;
 pub mod sentry;
+pub mod sentry_details;
+pub mod sentry_details_json;
+pub mod sentry_event;
 pub mod terminal;
 pub mod watcher;
