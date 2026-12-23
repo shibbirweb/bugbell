@@ -17,7 +17,9 @@ use jiff::tz::TimeZone;
 
 use crate::actions::describe_issue::grouped_digits;
 use crate::actions::detail_rows::{DetailRow, EventChart, Folds, Inset, detail_rows, percent_text, stack_trace_text};
+use crate::actions::filter_issues::FilterField;
 use crate::actions::load_issue_details::{DetailAnswer, DetailPart, DetailQuery, EventChoice, LoadedDetails};
+use crate::actions::offer_filter_values::KnownValues;
 use crate::services::watcher::fetch_details;
 use crate::support::errors::AppError;
 use crate::ui::UiContext;
@@ -83,6 +85,25 @@ impl IssueDetailsPane {
         self.details
             .as_ref()
             .is_some_and(|details| details.issue_id == issue_id)
+    }
+
+    /// Adds what the loaded details say about the fields that have a filter.
+    pub fn remember_values(&self, known_values: &mut KnownValues) {
+        let Some(details) = &self.details else {
+            return;
+        };
+        for tag_spread in details.tag_spreads.value.iter().flatten() {
+            for value_count in &tag_spread.values {
+                known_values.remember_tag(&tag_spread.key, &value_count.value);
+            }
+        }
+        for tag in details.event.value.iter().flat_map(|event| &event.tags) {
+            known_values.remember_tag(&tag.name, &tag.value);
+        }
+        let exceptions = details.event.value.iter().flat_map(|event| &event.exceptions);
+        for error_type in exceptions.filter_map(|exception| exception.title.as_deref()) {
+            known_values.remember(FilterField::ErrorType, error_type);
+        }
     }
 
     /// Loads everything for the issue, also when it is here already. The old values stay until the answers.

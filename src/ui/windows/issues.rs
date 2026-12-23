@@ -1,5 +1,6 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState, TextareaState};
@@ -10,30 +11,35 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, ClipboardItem, Context, Entity, FocusHandle, FontWeight, Hsla, Image, ImageFormat, KeyBinding,
-    Role, SharedString, Subscription, TestSupportExt as _, Window, div, img, px, size,
+    AnyElement, App, ClipboardItem, Context, Entity, FocusHandle, Focusable as _, FontWeight, Hsla, Image, ImageFormat,
+    KeyBinding, Role, SharedString, Subscription, Task, TestSupportExt as _, Window, div, img, px, size,
 };
 use jiff::tz::TimeZone;
 
 use crate::actions::build_prompt::{append_note, uses_latest_event};
 use crate::actions::describe_issue::{activity_text, clock_time, events_text, full_time, time_ago};
 use crate::actions::filter_issues::{
-    AssigneeFilter, IssueFilters, IssueListing, ListingScope, assignee_choices, project_choices, remember_assignees,
+    ActiveFilter, FilterField, FilterKind, IssueFilters, IssueListing, IssueView, ListingScope, project_choices,
 };
 use crate::actions::list_sentry_issues::{ListedIssue, SentryList, tracked_issue};
 use crate::actions::load_latest_event::LatestEvents;
+use crate::actions::offer_filter_values::KnownValues;
 use crate::actions::page_issue_list::{IssuePage, issue_page, next_shown_limit, show_more_text};
+use crate::actions::quote_sentry_data::clean_line;
+use crate::actions::remember_views::IssueViews;
+use crate::actions::sort_issues::{IssueSort, sort_issues};
 use crate::actions::take_issue_action::find_repo_path;
 use crate::config::settings::{OpenClaudeIn, Settings};
 use crate::config::templates::{PromptTemplate, Templates};
 use crate::models::event::Event;
-use crate::models::issue::{Assignee, Issue, IssueRecord, IssueStatus, Priority, SentryStatus};
+use crate::models::issue::{Issue, IssueRecord, IssueStatus, Priority, SentryStatus};
 use crate::services::sentry::IssuePage as SentryPage;
-use crate::services::watcher::{fetch_issue, fetch_issue_page, fetch_latest_event};
+use crate::services::watcher::{fetch_issue, fetch_issue_page, fetch_latest_event, fetch_own_matches};
 use crate::support::action::Action;
 use crate::support::errors::AppError;
 use crate::ui::theme::{SPACE_L, SPACE_M, SPACE_S, SPACE_XL};
 use crate::ui::windows::badge::{accent_badge, badge};
+use crate::ui::windows::filter_panel::{FilterChoice, FilterPanel, FilterPanelEvent};
 use crate::ui::windows::issue_details::{IssueDetailsPane, event_stepper};
 use crate::ui::windows::sidebar::{SelectNext, SelectPrevious, SidebarList, list_row, sidebar};
 use crate::ui::windows::status::{Status, Tone};
@@ -63,14 +69,22 @@ pub struct IssueWindow {
     view: IssueView,
     shown_limit: usize,
     page: IssuePage,
+    /// The issues of Everyone and Resolved, or in New and Mine the ones that match a filter only Sentry can answer.
     sentry_list: SentryList,
     sentry_list_settings: Settings,
-    /// What the user chose. `active_filters` gives the part that applies in the current view.
-    filters: IssueFilters,
+    /// The user's own issues when Sentry was asked which of them match.
+    asked_issue_ids: BTreeSet<String>,
+    /// What the user chose in each view. `active_filters` gives the part that applies in the current one.
+    views: IssueViews,
     offered_projects: Vec<String>,
-    project_choice: Entity<SelectState<Vec<FilterChoice<Option<String>>>>>,
-    known_assignees: Vec<Assignee>,
-    assignee_choice: Entity<SelectState<Vec<FilterChoice<AssigneeFilter>>>>,
+    known_values: KnownValues,
+    search_text: Entity<InputState>,
+    /// Lists the issues once the user stops typing. Dropping it cancels that.
+    _pending_listing: Option<Task<()>>,
+    sort_choice: Entity<SelectState<Vec<FilterChoice<IssueSort>>>>,
+    filter_panel: Entity<FilterPanel>,
+    is_filter_panel_open: bool,
+    filter_button_focus: FocusHandle,
     listed_issues: Vec<ListedIssue>,
     shown_issue: Option<ListedIssue>,
     templates: Templates,
@@ -96,40 +110,6 @@ pub struct IssueWindow {
 enum IssueTab {
     Prompt,
     Details,
-}
-
-/// New and Mine come from the state file. Everyone and Resolved are read from Sentry, only when the user asks for them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum IssueView {
-    New,
-    Mine,
-    Everyone,
-    Resolved,
-}
-
-impl IssueView {
-    fn is_from_sentry(self) -> bool {
-        matches!(self, IssueView::Everyone | IssueView::Resolved)
-    }
-}
-
-/// One entry of a filter's list.
-#[derive(Clone)]
-struct FilterChoice<T> {
-    name: SharedString,
-    filter: T,
-}
-
-impl<T: Clone + PartialEq + 'static> SelectItem for FilterChoice<T> {
-    type Value = T;
-
-    fn title(&self) -> SharedString {
-        self.name.clone()
-    }
-
-    fn value(&self) -> &T {
-        &self.filter
-    }
 }
 
 /// One entry of the Action list. Two templates may share a name, so the choice is known by the template's id.
@@ -168,38 +148,42 @@ impl IssueWindow {
         let templates = cx.global::<UiContext>().watcher.templates().clone();
         let template_choice =
             cx.new(|cx| SelectState::new(template_choices(&templates), Some(IndexPath::new(0)), window, cx));
-        let assignee_choice = cx.new(|cx| SelectState::new(assignee_entries(&[]), Some(IndexPath::new(0)), window, cx));
-        let project_choice = cx.new(|cx| SelectState::new(project_entries(&[]), Some(IndexPath::new(0)), window, cx));
+        let search_text = cx.new(|cx| InputState::new(window, cx).placeholder("Search title or short ID"));
+        let sort_choice =
+            cx.new(|cx| SelectState::new(sort_entries(IssueView::New), Some(IndexPath::new(0)), window, cx));
+        let filter_panel = cx.new(|cx| FilterPanel::new(window, cx));
         let prompt_text = cx.new(|cx| TextareaState::new(window, cx));
         let note_text = cx.new(|cx| {
             InputState::new(window, cx).placeholder("Optional, goes where the prompt says {note} or at its end")
         });
         let details = cx.new(|cx| IssueDetailsPane::new(cx));
         let subscriptions = vec![
-            cx.observe(&details, |_, _, cx| cx.notify()),
+            cx.observe(&details, |this, details, cx| {
+                details.read(cx).remember_values(&mut this.known_values);
+                this.offer_known_values(cx);
+                cx.notify();
+            }),
             cx.subscribe_in(
                 &template_choice,
                 window,
                 |this, _, _: &SelectEvent<Vec<TemplateChoice>>, window, cx| this.refresh_prompt(window, cx),
             ),
+            cx.subscribe_in(&search_text, window, Self::search),
             cx.subscribe_in(
-                &assignee_choice,
+                &sort_choice,
                 window,
-                |this, _, event: &SelectEvent<Vec<FilterChoice<AssigneeFilter>>>, window, cx| {
-                    let SelectEvent::Confirm(assigned_to) = event;
-                    this.filters.assigned_to = assigned_to.clone().unwrap_or_default();
-                    this.open_view(window, cx);
+                |this, _, event: &SelectEvent<Vec<FilterChoice<IssueSort>>>, window, cx| {
+                    let SelectEvent::Confirm(sort) = event;
+                    this.views.choices_mut(this.view).sort = (*sort).unwrap_or_default();
+                    this.list_again(window, cx);
                 },
             ),
-            cx.subscribe_in(
-                &project_choice,
-                window,
-                |this, _, event: &SelectEvent<Vec<FilterChoice<Option<String>>>>, window, cx| {
-                    let SelectEvent::Confirm(project) = event;
-                    this.filters.project = project.clone().flatten();
-                    this.open_view(window, cx);
-                },
-            ),
+            cx.subscribe_in(&filter_panel, window, Self::follow_filter_panel),
+            cx.on_release(|this, cx| this.save_views(cx)),
+            cx.on_app_quit(|this, cx| {
+                this.save_views(cx);
+                async {}
+            }),
             cx.subscribe_in(&note_text, window, Self::start_on_return),
             cx.observe_global_in::<UiContext>(window, Self::follow_context),
         ];
@@ -212,11 +196,16 @@ impl IssueWindow {
             page: issue_page(0, 0),
             sentry_list: SentryList::default(),
             sentry_list_settings: Settings::default(),
-            filters: IssueFilters::default(),
+            asked_issue_ids: BTreeSet::new(),
+            views: cx.global::<UiContext>().watcher.settings().issue_views.clone(),
             offered_projects: Vec::new(),
-            project_choice,
-            known_assignees: Vec::new(),
-            assignee_choice,
+            known_values: KnownValues::default(),
+            search_text,
+            _pending_listing: None,
+            sort_choice,
+            filter_panel,
+            is_filter_panel_open: false,
+            filter_button_focus: cx.focus_handle().tab_stop(true),
             listed_issues: Vec::new(),
             shown_issue: None,
             templates,
@@ -235,6 +224,8 @@ impl IssueWindow {
             _subscriptions: subscriptions,
         };
         issue_window.offer_projects(false, window, cx);
+        issue_window.show_choices(window, cx);
+        issue_window.request_first_page(window, cx);
         issue_window.reload(None, window, cx);
         issue_window.issue_list.focus(window, cx);
         issue_window
@@ -253,8 +244,8 @@ impl IssueWindow {
     fn list_issues(&mut self, cx: &App) {
         let watcher = &cx.global::<UiContext>().watcher;
         let listed_result = match self.view {
-            IssueView::New => watcher.pending_issues().map(tracked_issues),
-            IssueView::Mine => watcher.assigned_issues().map(tracked_issues),
+            IssueView::New => watcher.pending_issues().map(|issues| self.narrow(issues)),
+            IssueView::Mine => watcher.assigned_issues().map(|issues| self.narrow(issues)),
             IssueView::Everyone | IssueView::Resolved => watcher.sentry_issues(self.sentry_list.issues()),
         };
         let mut listed_issues = match listed_result {
@@ -264,10 +255,6 @@ impl IssueWindow {
                 Vec::new()
             }
         };
-        if !self.view.is_from_sentry() {
-            let filters = self.active_filters();
-            listed_issues.retain(|issue| filters.keeps(&issue.record));
-        }
         let shown_limit = if self.view.is_from_sentry() {
             listed_issues.len()
         } else {
@@ -278,13 +265,34 @@ impl IssueWindow {
         self.listed_issues = listed_issues;
     }
 
+    /// The user's own issues that match the filters, in the chosen order.
+    fn narrow(&self, mut issues: Vec<(String, IssueRecord)>) -> Vec<ListedIssue> {
+        let filters = self.active_filters();
+        let now = unix_now();
+        issues.retain(|(_, record)| filters.keeps(record, now));
+        if filters.needs_sentry() {
+            let matching_ids: HashSet<&str> = self
+                .sentry_list
+                .issues()
+                .iter()
+                .map(|issue| issue.id.as_str())
+                .collect();
+            issues.retain(|(issue_id, _)| matching_ids.contains(issue_id.as_str()));
+        }
+        sort_issues(&mut issues, self.active_sort());
+        issues
+            .iter()
+            .map(|(issue_id, record)| tracked_issue(issue_id, record))
+            .collect()
+    }
+
     fn show_issue(&mut self, issue: Option<ListedIssue>, window: &mut Window, cx: &mut Context<Self>) {
         self.shown_issue = issue;
         self.is_replay_wanted = false;
         self.note_text.update(cx, |note, cx| note.set_value("", window, cx));
         self.refresh_prompt(window, cx);
         self.follow_tab(window, cx);
-        if self.shown_issue.is_none() {
+        if self.shown_issue.is_none() && !self.is_narrowing(window, cx) {
             // The form is gone, and Escape works only while something in the window has the focus.
             self.issue_list.focus(window, cx);
         }
@@ -407,6 +415,10 @@ impl IssueWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Ok(event) = &event_result {
+            self.known_values.remember_event(event);
+            self.offer_known_values(cx);
+        }
         let error = self.latest_events.receive(issue_id, event_result);
         cx.notify();
         if !self.is_shown(issue_id) {
@@ -556,13 +568,17 @@ impl IssueWindow {
     /// Follows checks, saved settings and saved templates while the window is open. The shown issue and what the
     /// user typed for it stay, even when the issue has left the list.
     fn follow_context(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let has_new_settings = cx.global::<UiContext>().watcher.settings() != &self.sentry_list_settings;
-        if self.view.is_from_sentry() && has_new_settings {
+        if self.asks_sentry() && list_settings(cx) != self.sentry_list_settings {
             self.sentry_list.clear();
             self.offer_projects(false, window, cx);
             self.request_first_page(window, cx);
         } else {
             self.offer_projects(true, window, cx);
+            // A new issue shows only when Sentry says that it matches.
+            let has_new_issue = !own_issue_ids(cx).is_subset(&self.asked_issue_ids);
+            if !self.view.is_from_sentry() && self.asks_sentry() && has_new_issue {
+                self.request_first_page(window, cx);
+            }
         }
         self.follow_list(window, cx);
         self.follow_templates(window, cx);
@@ -614,32 +630,197 @@ impl IssueWindow {
 
     /// Starts the current view from the top. Everyone and Resolved are asked from Sentry again.
     fn open_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self._pending_listing = None;
         self.shown_limit = issues_per_load(cx);
         self.status = None;
         self.sentry_list.clear();
         self.offer_projects(false, window, cx);
+        self.show_choices(window, cx);
         self.request_first_page(window, cx);
         self.reload(None, window, cx);
         self.issue_list.scroll_to_row(0);
         self.issue_list.focus(window, cx);
     }
 
+    /// Lists the view again after a filter or the order changed. The shown issue stays when it is still listed, and so
+    /// does the focus.
+    fn list_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self._pending_listing = None;
+        self.shown_limit = issues_per_load(cx);
+        self.status = None;
+        self.sentry_list.clear();
+        self.show_choices(window, cx);
+        self.request_first_page(window, cx);
+        self.list_issues(cx);
+        if self.shown_position().is_none() {
+            self.show_issue(self.listed_issues.first().cloned(), window, cx);
+        }
+        self.issue_list.scroll_to_row(0);
+        cx.notify();
+    }
+
+    /// Like `list_again`, once the user has stopped typing.
+    fn list_again_soon(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let typing_pause = Duration::from_millis(400);
+        self._pending_listing = Some(cx.spawn_in(window, async move |issue_window, cx| {
+            cx.background_executor().timer(typing_pause).await;
+            let _ =
+                cx.update(|window, cx| issue_window.update(cx, |issue_window, cx| issue_window.list_again(window, cx)));
+        }));
+        cx.notify();
+    }
+
+    fn search(
+        &mut self,
+        search_text: &Entity<InputState>,
+        event: &InputEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            InputEvent::Change => {
+                let typed_text = search_text.read(cx).value().to_string();
+                self.views.choices_mut(self.view).filters.search_text = typed_text;
+                self.list_again_soon(window, cx);
+            }
+            InputEvent::PressEnter { .. } => self.list_again(window, cx),
+            InputEvent::Focus | InputEvent::Blur => {}
+        }
+    }
+
+    fn follow_filter_panel(
+        &mut self,
+        _: &Entity<FilterPanel>,
+        event: &FilterPanelEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            FilterPanelEvent::Changed(filters) => {
+                self.set_filters(filters.clone());
+                self.list_again(window, cx);
+            }
+            FilterPanelEvent::Typed(filters) => {
+                self.set_filters(filters.clone());
+                self.list_again_soon(window, cx);
+            }
+            FilterPanelEvent::Closed => self.close_filter_panel(window, cx),
+        }
+    }
+
+    /// Takes over the panel's filters. The search box is not part of it.
+    fn set_filters(&mut self, filters: IssueFilters) {
+        let choices = self.views.choices_mut(self.view);
+        let search_text = std::mem::take(&mut choices.filters.search_text);
+        choices.filters = IssueFilters { search_text, ..filters };
+    }
+
+    fn toggle_filter_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_filter_panel_open {
+            self.close_filter_panel(window, cx);
+            return;
+        }
+        self.is_filter_panel_open = true;
+        self.show_choices(window, cx);
+        self.offer_known_values(cx);
+        let panel_focus = self.filter_panel.focus_handle(cx);
+        panel_focus.focus(window, cx);
+        cx.notify();
+    }
+
+    fn close_filter_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.is_filter_panel_open = false;
+        self.filter_button_focus.focus(window, cx);
+        cx.notify();
+    }
+
+    /// The keys that close the window close the filter panel first.
+    fn close(&mut self, _: &CloseWindow, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_filter_panel_open {
+            self.close_filter_panel(window, cx);
+        } else {
+            window.remove_window();
+        }
+    }
+
+    fn remove_filter(&mut self, kind: &FilterKind, window: &mut Window, cx: &mut Context<Self>) {
+        self.views.choices_mut(self.view).filters.remove(kind);
+        self.list_again(window, cx);
+        self.issue_list.focus(window, cx);
+    }
+
     fn clear_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.filters = IssueFilters::default();
-        self.assignee_choice.update(cx, |assignee_choice, cx| {
-            assignee_choice.set_selected_value(&AssigneeFilter::Anyone, window, cx);
-        });
-        self.open_view(window, cx);
+        self.views.choices_mut(self.view).filters = IssueFilters::default();
+        self.list_again(window, cx);
+        self.issue_list.focus(window, cx);
+    }
+
+    /// Whether the user is in the search box or the filter panel, which keep the focus while the list changes.
+    fn is_narrowing(&self, window: &Window, cx: &App) -> bool {
+        self.is_filter_panel_open || self.search_text.read(cx).focus_handle(cx).is_focused(window)
     }
 
     fn active_filters(&self) -> IssueFilters {
-        self.filters
-            .offered_in(&self.offered_projects, self.view == IssueView::Everyone)
+        let filters = &self.views.choices(self.view).filters;
+        filters.offered_in(self.view, &self.offered_projects)
     }
 
-    /// Fills the project filter for the current view. `keeps_active_project` keeps the project the list is filtered by,
-    /// even when its last issue just left.
-    fn offer_projects(&mut self, keeps_active_project: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn active_sort(&self) -> IssueSort {
+        self.views.choices(self.view).sort.or_offered_in(self.view)
+    }
+
+    /// Whether the current list needs an answer from Sentry.
+    fn asks_sentry(&self) -> bool {
+        self.view.is_from_sentry() || self.active_filters().needs_sentry()
+    }
+
+    /// Puts what the user chose for the current view into the search box, the sort list and the filter panel.
+    fn show_choices(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let view = self.view;
+        let search_text = self.views.choices(view).filters.search_text.clone();
+        if self.search_text.read(cx).value().as_str() != search_text {
+            self.search_text
+                .update(cx, |text, cx| text.set_value(search_text, window, cx));
+        }
+        let sort = self.active_sort();
+        self.sort_choice.update(cx, |sort_choice, cx| {
+            sort_choice.set_items(sort_entries(view), window, cx);
+            sort_choice.set_selected_value(&sort, window, cx);
+        });
+        let filters = self.active_filters();
+        let offered_projects = self.offered_projects.clone();
+        self.filter_panel
+            .update(cx, |panel, cx| panel.show(view, filters, offered_projects, window, cx));
+    }
+
+    fn offer_known_values(&self, cx: &mut Context<Self>) {
+        if self.is_filter_panel_open {
+            self.filter_panel
+                .update(cx, |panel, cx| panel.offer(&self.known_values, cx));
+        }
+    }
+
+    /// Remembers the filters and the order of every view, without other people and without the search text.
+    fn save_views(&self, cx: &mut App) {
+        let context = cx.global::<UiContext>();
+        let issue_views = self.views.without_people();
+        if context.watcher.settings().issue_views == issue_views {
+            return;
+        }
+        let settings = Settings {
+            issue_views,
+            ..context.watcher.settings().clone()
+        };
+        if let Err(error) = settings.save(&context.paths.config_dir) {
+            eprintln!("bugbell: cannot save the filters: {error}");
+            return;
+        }
+        cx.global_mut::<UiContext>().watcher.update_settings(settings);
+    }
+
+    /// Finds the projects to offer in the current view. `keeps_active_projects` keeps those the list is filtered by, even
+    /// when their last issue just left.
+    fn offer_projects(&mut self, keeps_active_projects: bool, window: &mut Window, cx: &mut Context<Self>) {
         let watcher = &cx.global::<UiContext>().watcher;
         let mut projects = Vec::new();
         if self.view != IssueView::Everyone {
@@ -654,21 +835,14 @@ impl IssueWindow {
             let resolved_issues = self.sentry_list.issues();
             projects.extend(resolved_issues.iter().map(|issue| issue.project.clone()));
         }
-        if keeps_active_project {
-            projects.extend(self.active_filters().project);
+        if keeps_active_projects {
+            let active_filters = self.active_filters();
+            projects.extend(active_filters.values_of(FilterField::Project).iter().cloned());
         }
         let offered_projects = project_choices(projects);
         if offered_projects != self.offered_projects {
-            let entries = project_entries(&offered_projects);
             self.offered_projects = offered_projects;
-            self.project_choice
-                .update(cx, |project_choice, cx| project_choice.set_items(entries, window, cx));
-        }
-        let active_project = self.active_filters().project;
-        if self.project_choice.read(cx).selected_value() != Some(&active_project) {
-            self.project_choice.update(cx, |project_choice, cx| {
-                project_choice.set_selected_value(&active_project, window, cx);
-            });
+            self.show_choices(window, cx);
         }
     }
 
@@ -680,7 +854,8 @@ impl IssueWindow {
     }
 
     fn request_first_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.sentry_list_settings = cx.global::<UiContext>().watcher.settings().clone();
+        self.sentry_list_settings = list_settings(cx);
+        self.asked_issue_ids = own_issue_ids(cx);
         if let Some(listing) = self.sentry_listing() {
             let request_number = self.sentry_list.request_first_page();
             self.request_page(request_number, listing, None, window, cx);
@@ -690,7 +865,8 @@ impl IssueWindow {
     /// What the current view asks of Sentry; `None` when it needs nothing from there.
     fn sentry_listing(&self) -> Option<IssueListing> {
         let scope = match self.view {
-            IssueView::New | IssueView::Mine => return None,
+            IssueView::New | IssueView::Mine if !self.asks_sentry() => return None,
+            IssueView::New | IssueView::Mine => ListingScope::OwnMatches,
             IssueView::Everyone if self.sentry_list_settings.projects.is_empty() => return None,
             IssueView::Everyone => ListingScope::Everyone,
             IssueView::Resolved => ListingScope::Resolved,
@@ -698,6 +874,8 @@ impl IssueWindow {
         Some(IssueListing {
             scope,
             filters: self.active_filters(),
+            sort: self.active_sort(),
+            known_projects: self.offered_projects.clone(),
         })
     }
 
@@ -712,13 +890,13 @@ impl IssueWindow {
         let services = cx.global::<UiContext>().services.clone();
         let settings = self.sentry_list_settings.clone();
         let fetching = cx.background_spawn(async move {
-            fetch_issue_page(
-                services.issue_source.as_ref(),
-                services.secret_store.as_ref(),
-                &settings,
-                &listing,
-                cursor.as_deref(),
-            )
+            let issue_source = services.issue_source.as_ref();
+            let secret_store = services.secret_store.as_ref();
+            if listing.scope == ListingScope::OwnMatches {
+                fetch_own_matches(issue_source, secret_store, &settings, &listing)
+            } else {
+                fetch_issue_page(issue_source, secret_store, &settings, &listing, cursor.as_deref())
+            }
         });
         cx.spawn_in(window, async move |issue_window, cx| {
             let page_result = fetching.await;
@@ -748,10 +926,8 @@ impl IssueWindow {
         {
             self.status = Some(Status::new(Tone::Error, error.to_string()));
         }
-        remember_assignees(&mut self.known_assignees, self.sentry_list.issues());
-        let entries = assignee_entries(&self.known_assignees);
-        self.assignee_choice
-            .update(cx, |assignee_choice, cx| assignee_choice.set_items(entries, window, cx));
+        self.known_values.remember_issues(self.sentry_list.issues());
+        self.offer_known_values(cx);
         self.offer_projects(true, window, cx);
         self.follow_list(window, cx);
         cx.notify();
@@ -950,6 +1126,7 @@ impl IssueWindow {
         for issue in &self.listed_issues {
             rows.push(self.render_row(issue, now, cx));
         }
+        let filters_on = self.active_filters().active();
         let is_loading_more = self.sentry_list.is_loading() && !self.listed_issues.is_empty();
         let show_more_text = match self.view {
             IssueView::New | IssueView::Mine => show_more_text(self.page),
@@ -972,7 +1149,11 @@ impl IssueWindow {
                     .child(self.render_view_button("view-everyone", "Everyone", IssueView::Everyone, cx))
                     .child(self.render_view_button("view-resolved", "Resolved", IssueView::Resolved, cx)),
             )
-            .child(self.render_filters(cx))
+            .child(self.render_search(filters_on.len(), cx))
+            .child(self.render_sort(cx))
+            .when(!filters_on.is_empty(), |sidebar| {
+                sidebar.child(self.render_chips(filters_on, cx))
+            })
             .child(self.issue_list.render("issue-list", "Issues", rows, cx))
             .when(!show_more_text.is_empty(), |sidebar| {
                 sidebar.child(
@@ -987,17 +1168,40 @@ impl IssueWindow {
             })
     }
 
-    /// The one place for filters, under the view switch, with Refresh beside them in the views read from Sentry.
-    fn render_filters(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let project_filter = Select::new(&self.project_choice)
-            .id("project-filter")
-            .accessibility_label("Project")
-            .small();
-        let assignee_filter = Select::new(&self.assignee_choice)
-            .id("assignee-filter")
-            .accessibility_label("Assigned to")
-            .title_prefix("Assigned to: ")
-            .small();
+    fn render_search(&self, filter_count: usize, cx: &mut Context<Self>) -> impl IntoElement {
+        let filter_button = Button::new("open-filters")
+            .small()
+            .label(match filter_count {
+                0 => "Filter".to_string(),
+                _ => format!("Filter ({filter_count})"),
+            })
+            .accessibility_label(match filter_count {
+                0 => "Filters, none on".to_string(),
+                _ => format!("Filters, {filter_count} on"),
+            })
+            .aria_expanded(self.is_filter_panel_open)
+            .track_focus(&self.filter_button_focus)
+            .on_click(cx.listener(|this, _, window, cx| this.toggle_filter_panel(window, cx)));
+        h_flex()
+            .flex_shrink_0()
+            .mx(SPACE_M)
+            .mt(px(4.))
+            .gap(px(6.))
+            .child(
+                div().flex_1().min_w_0().child(
+                    Input::new(&self.search_text)
+                        .id("search-issues")
+                        .aria_label("Search issues")
+                        .prefix(Icon::new(IconName::Search).xsmall())
+                        .cleanable(true)
+                        .small(),
+                ),
+            )
+            .child(filter_button)
+    }
+
+    /// The order of the list, with Refresh beside it when the list was read from Sentry.
+    fn render_sort(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let refresh_button = Button::new("refresh-issues")
             .ghost()
             .small()
@@ -1007,22 +1211,58 @@ impl IssueWindow {
             .on_click(cx.listener(|this, _, window, cx| this.refresh_view(window, cx)));
         h_flex()
             .flex_shrink_0()
-            .items_start()
             .mx(SPACE_M)
-            .mt(px(4.))
+            .mt(px(6.))
             .mb(px(2.))
             .gap(px(4.))
             .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap(px(4.))
-                    .child(project_filter)
-                    .when(self.view == IssueView::Everyone, |filters| {
-                        filters.child(assignee_filter)
-                    }),
+                div().flex_1().min_w_0().child(
+                    Select::new(&self.sort_choice)
+                        .id("sort-issues")
+                        .accessibility_label("Sort issues")
+                        .title_prefix("Sort: ")
+                        .small(),
+                ),
             )
-            .when(self.view.is_from_sentry(), |filters| filters.child(refresh_button))
+            .when(self.asks_sentry(), |line| line.child(refresh_button))
+    }
+
+    /// The filters that are on, each with a cross. Many of them scroll, so the list keeps its room.
+    fn render_chips(&self, filters_on: Vec<ActiveFilter>, cx: &mut Context<Self>) -> impl IntoElement {
+        let chips: Vec<Button> = filters_on
+            .into_iter()
+            .map(|filter| {
+                Button::new(SharedString::from(format!("remove-filter-{}", filter.kind.id())))
+                    .xsmall()
+                    .icon(Icon::new(IconName::Close))
+                    .label(clean_line(&filter.text, 32))
+                    .accessibility_label(format!("Remove the filter {}", filter.text))
+                    .tooltip(format!("Remove {}", clean_line(&filter.text, 200)))
+                    .on_click(cx.listener(move |this, _, window, cx| this.remove_filter(&filter.kind, window, cx)))
+            })
+            .collect();
+        h_flex()
+            .id("filter-chips")
+            .test_support()
+            .role(Role::Group)
+            .aria_label("Filters that are on")
+            .flex_shrink_0()
+            .flex_wrap()
+            .max_h(px(80.))
+            .overflow_y_scroll()
+            .mx(SPACE_M)
+            .mt(px(6.))
+            .mb(px(2.))
+            .gap(px(4.))
+            .children(chips)
+            .child(
+                Button::new("clear-all-filters")
+                    .ghost()
+                    .xsmall()
+                    .label("Clear all")
+                    .accessibility_label("Clear all filters of this view")
+                    .on_click(cx.listener(|this, _, window, cx| this.clear_filters(window, cx))),
+            )
     }
 
     /// One part of the view switch, as wide as its label needs.
@@ -1107,18 +1347,23 @@ impl IssueWindow {
     fn render_empty(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let error_text = self.sentry_list.error().map(ToString::to_string);
         let is_unmapped = self.view == IssueView::Everyone && self.sentry_list_settings.projects.is_empty();
-        let filters_text = self
-            .active_filters()
-            .description()
-            .map(|description| format!("Filtered by {description}."));
+        let filters_text = self.active_filters().description();
+        let is_refused = matches!(self.sentry_list.error(), Some(AppError::SentryQueryRefused { .. }))
+            || matches!(self.sentry_list.error(), Some(AppError::SentryEnvironmentNotFound));
+        let refused_text = format!(
+            "{}. Your filters stay as they are. {}",
+            error_text.as_deref().unwrap_or_default().trim_end_matches('.'),
+            filters_text.clone().unwrap_or_default()
+        );
         let (title, text) = match (self.view, &error_text, &filters_text) {
             _ if is_unmapped => (
                 "No mapped projects",
                 "Everyone lists the issues of the projects mapped to a folder in Settings.",
             ),
             _ if self.sentry_list.is_loading() => ("Loading issues...", "Bugbell is asking Sentry."),
+            _ if is_refused && filters_text.is_some() => ("Sentry did not accept the filters", refused_text.as_str()),
             (_, Some(error_text), _) => ("Could not load the issues", error_text.as_str()),
-            (_, None, Some(filters_text)) => ("No issues match the filter", filters_text.as_str()),
+            (_, None, Some(filters_text)) => ("No issues match the filters", filters_text.as_str()),
             (IssueView::New, None, None) => ("No new issues", "Bugbell will notify you when one is assigned to you."),
             (IssueView::Mine, None, None) => (
                 "No assigned issues",
@@ -1138,6 +1383,16 @@ impl IssueWindow {
             )
         } else if self.sentry_list.is_loading() {
             None
+        } else if is_refused && filters_text.is_some() {
+            Some(
+                Button::new("change-filters")
+                    .label("Change the filters")
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        if !this.is_filter_panel_open {
+                            this.toggle_filter_panel(window, cx);
+                        }
+                    })),
+            )
         } else if error_text.is_some() {
             Some(
                 Button::new("try-again")
@@ -1147,7 +1402,8 @@ impl IssueWindow {
         } else if filters_text.is_some() {
             Some(
                 Button::new("clear-filters")
-                    .label("Clear filters")
+                    .label("Clear all")
+                    .accessibility_label("Clear all and show every issue")
                     .on_click(cx.listener(|this, _, window, cx| this.clear_filters(window, cx))),
             )
         } else if self.view == IssueView::New {
@@ -1478,11 +1734,12 @@ impl Render for IssueWindow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let shown_issue = self.shown_issue.as_ref();
         h_flex()
+            .relative()
             .size_full()
             .items_stretch()
             .key_context(WINDOW_CONTEXT)
             .track_focus(&self.focus_handle)
-            .on_action(|_: &CloseWindow, window, _| window.remove_window())
+            .on_action(cx.listener(Self::close))
             .on_action(cx.listener(Self::select_next))
             .on_action(cx.listener(Self::select_previous))
             .on_action(cx.listener(|this, _: &ShowPrompt, window, cx| this.switch_tab(IssueTab::Prompt, window, cx)))
@@ -1501,6 +1758,9 @@ impl Render for IssueWindow {
                     })
                     .child(self.render_footer(shown_issue, cx)),
             )
+            .when(self.is_filter_panel_open, |window_content| {
+                window_content.child(self.filter_panel.clone())
+            })
     }
 }
 
@@ -1515,33 +1775,27 @@ fn template_choices(templates: &Templates) -> Vec<TemplateChoice> {
         .collect()
 }
 
-fn tracked_issues(issues: Vec<(String, IssueRecord)>) -> Vec<ListedIssue> {
-    issues
-        .iter()
-        .map(|(issue_id, record)| tracked_issue(issue_id, record))
-        .collect()
-}
-
-fn project_entries(offered_projects: &[String]) -> Vec<FilterChoice<Option<String>>> {
-    let all_projects = FilterChoice {
-        name: "All projects".into(),
-        filter: None,
-    };
-    let projects = offered_projects.iter().map(|project| FilterChoice {
-        name: project.clone().into(),
-        filter: Some(project.clone()),
-    });
-    std::iter::once(all_projects).chain(projects).collect()
-}
-
-fn assignee_entries(known_assignees: &[Assignee]) -> Vec<FilterChoice<AssigneeFilter>> {
-    assignee_choices(known_assignees)
+fn sort_entries(view: IssueView) -> Vec<FilterChoice<IssueSort>> {
+    IssueSort::offered_in(view)
         .into_iter()
-        .map(|filter| FilterChoice {
-            name: filter.label().into(),
-            filter,
+        .map(|sort| FilterChoice {
+            name: sort.label(view).into(),
+            value: sort,
         })
         .collect()
+}
+
+/// The settings that change what a list holds, so all but the remembered filters.
+fn list_settings(cx: &App) -> Settings {
+    Settings {
+        issue_views: IssueViews::default(),
+        ..cx.global::<UiContext>().watcher.settings().clone()
+    }
+}
+
+fn own_issue_ids(cx: &App) -> BTreeSet<String> {
+    let own_issues = cx.global::<UiContext>().watcher.assigned_issues().unwrap_or_default();
+    own_issues.into_iter().map(|(issue_id, _)| issue_id).collect()
 }
 
 /// A quiet line of a row with a text at each end; a text too long for its half is cut.

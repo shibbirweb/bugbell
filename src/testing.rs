@@ -25,7 +25,7 @@ use crate::services::sentry_details::DetailsSource;
 use crate::services::terminal::Launcher;
 use crate::services::watcher::{Watcher, WatcherServices};
 use crate::support::errors::AppError;
-use crate::ui::UiContext;
+use crate::ui::{UiContext, unix_now};
 
 /// A fresh folder under the system temp folder, removed when dropped.
 pub struct TempDir {
@@ -118,6 +118,8 @@ pub fn sample_record(issue_id: &str, status: IssueStatus, first_seen_by_app: i64
 pub struct FakeIssueSource {
     pub issues: Vec<Issue>,
     pub events: HashMap<String, Event>,
+    /// The ids that match a filter only Sentry can answer. Every issue does when it is `None`.
+    pub matching_ids: Option<Vec<String>>,
     pub fail_with: Option<AppError>,
 }
 
@@ -149,7 +151,7 @@ impl IssueSource for FakeIssueSource {
             .issues
             .iter()
             .filter(|issue| query.projects.is_empty() || query.projects.contains(&issue.project))
-            .filter(|issue| is_listed(issue, listing))
+            .filter(|issue| is_listed(issue, listing, self.matching_ids.as_ref()))
             .cloned()
             .collect();
         let end = matching.len().min(start + page_size);
@@ -175,22 +177,30 @@ impl IssueSource for FakeIssueSource {
     }
 }
 
-fn is_listed(issue: &Issue, listing: &IssueListing) -> bool {
+fn is_listed(issue: &Issue, listing: &IssueListing, matching_ids: Option<&Vec<String>>) -> bool {
     let is_resolved = issue.sentry_status == Some(SentryStatus::Resolved);
-    let assigned_to = match listing.scope {
-        ListingScope::Resolved if is_resolved => &AssigneeFilter::Me,
-        ListingScope::Everyone if !is_resolved => &listing.filters.assigned_to,
-        _ => return false,
+    let is_own = issue.assignee == Some(sample_person("Ada Example"));
+    let filters = &listing.filters;
+    let is_in_scope = match listing.scope {
+        ListingScope::Resolved => is_resolved && is_own,
+        ListingScope::OwnMatches => !is_resolved && is_own,
+        ListingScope::Everyone => !is_resolved && is_assigned_to(issue, &filters.assigned_to),
     };
-    match assigned_to {
-        AssigneeFilter::Anyone => true,
-        AssigneeFilter::Me => issue.assignee == Some(sample_person("Ada Example")),
-        AssigneeFilter::Unassigned => issue.assignee.is_none(),
-        AssigneeFilter::Person { email, .. } => {
-            issue.assignee.as_ref().and_then(|assignee| assignee.email.as_ref()) == Some(email)
-        }
-        AssigneeFilter::Team { slug } => issue.assignee == Some(sample_team(slug)),
-    }
+    let is_match = !filters.needs_sentry() || matching_ids.is_none_or(|issue_ids| issue_ids.contains(&issue.id));
+    let record = IssueRecord::new(issue, IssueStatus::Pending, 0);
+    is_in_scope && is_match && (listing.scope == ListingScope::OwnMatches || filters.keeps(&record, unix_now()))
+}
+
+fn is_assigned_to(issue: &Issue, assigned_to: &[AssigneeFilter]) -> bool {
+    assigned_to.is_empty()
+        || assigned_to.iter().any(|assignee| match assignee {
+            AssigneeFilter::Me => issue.assignee == Some(sample_person("Ada Example")),
+            AssigneeFilter::Unassigned => issue.assignee.is_none(),
+            AssigneeFilter::Person { email, .. } => {
+                issue.assignee.as_ref().and_then(|assignee| assignee.email.as_ref()) == Some(email)
+            }
+            AssigneeFilter::Team { slug } => issue.assignee == Some(sample_team(slug)),
+        })
 }
 
 /// Gives the first answer it has for the same issue and query, and records every request. A query it has no answer for is

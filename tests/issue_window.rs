@@ -2,9 +2,13 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use app::actions::build_prompt::preview_event;
-use app::actions::filter_issues::{AssigneeFilter, IssueFilters, IssueListing, ListingScope};
+use app::actions::filter_issues::{
+    AssigneeFilter, FilterField, IssueFilters, IssueListing, IssueView, ListingScope, SeenFilter, SeenPeriod,
+};
+use app::actions::sort_issues::IssueSort;
 use app::config::settings::{OpenClaudeIn, ProjectMapping, Settings};
 use app::models::event::Event;
 use app::models::issue::{AppState, Assignee, Issue, IssueStatus, Priority, SentryStatus};
@@ -18,7 +22,7 @@ use app::testing::{
 };
 use app::ui::{UiContext, install, windows};
 use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
-use gpui_kit::{AnyWindowHandle, App, AppContext as _, Role, TestAppContext, Window};
+use gpui_kit::{AnyWindowHandle, App, AppContext as _, Role, ScrollDelta, TestAppContext, Window, point, px};
 
 const SELECT_ALL: &str = if cfg!(target_os = "macos") { "cmd-a" } else { "ctrl-a" };
 
@@ -522,7 +526,7 @@ impl RecordingSource {
             sentry: FakeIssueSource {
                 issues,
                 events,
-                fail_with: None,
+                ..FakeIssueSource::default()
             },
             ..RecordingSource::default()
         })
@@ -609,35 +613,65 @@ fn acme_settings(repo_path: &Path) -> Settings {
     }
 }
 
-fn everyone(assigned_to: AssigneeFilter) -> IssueListing {
-    everyone_in(None, assigned_to)
-}
-
-fn everyone_in(project: Option<&str>, assigned_to: AssigneeFilter) -> IssueListing {
-    IssueListing {
-        scope: ListingScope::Everyone,
-        filters: IssueFilters {
-            project: project.map(str::to_string),
-            assigned_to,
+fn everyone(assigned_to: Option<AssigneeFilter>) -> IssueListing {
+    listing(
+        ListingScope::Everyone,
+        IssueFilters {
+            assigned_to: assigned_to.into_iter().collect(),
+            ..IssueFilters::default()
         },
+        &["web-backend"],
+    )
+}
+
+fn listing(scope: ListingScope, filters: IssueFilters, known_projects: &[&str]) -> IssueListing {
+    IssueListing {
+        scope,
+        filters,
+        sort: IssueSort::ViewOrder,
+        known_projects: known_projects.iter().map(|project| project.to_string()).collect(),
     }
 }
 
-fn resolved(project: Option<&str>) -> IssueListing {
-    IssueListing {
-        scope: ListingScope::Resolved,
-        ..everyone_in(project, AssigneeFilter::Anyone)
-    }
+fn in_project(project: &str) -> IssueFilters {
+    let mut filters = IssueFilters::default();
+    filters.toggle_value(FilterField::Project, project);
+    filters
 }
 
 fn label_of(element_id: &'static str, window: &Window) -> String {
     window.find(element_id).label().unwrap_or_default().to_string()
 }
 
-fn choose_next(filter_id: &'static str, test: &IssueTest, cx: &mut TestAppContext) {
-    test.click(filter_id, cx);
+fn choose_next(select_id: &'static str, test: &IssueTest, cx: &mut TestAppContext) {
+    test.click(select_id, cx);
     test.act(cx, |window, cx| window.press("down", cx));
     test.act(cx, |window, cx| window.press("enter", cx));
+}
+
+/// Lets the time pass after which the window takes the typed text.
+fn stop_typing(cx: &mut TestAppContext) {
+    cx.executor().advance_clock(Duration::from_millis(500));
+    cx.run_until_parked();
+}
+
+fn type_into(field_id: &'static str, text: &str, test: &IssueTest, cx: &mut TestAppContext) {
+    test.act(cx, |window, cx| {
+        window.click(field_id, cx);
+        window.input(text, cx);
+    });
+}
+
+/// Shows the filters under More, which are below the visible part of the panel.
+fn show_more_filters(test: &IssueTest, cx: &mut TestAppContext) {
+    test.click("more-filters", cx);
+    scroll_filters(-20_000., test, cx);
+}
+
+fn scroll_filters(distance: f32, test: &IssueTest, cx: &mut TestAppContext) {
+    test.act(cx, |window, cx| {
+        window.scroll("filter-rows", ScrollDelta::Pixels(point(px(0.), px(distance))), cx);
+    });
 }
 
 #[gpui_kit::test]
@@ -648,7 +682,7 @@ fn everyone_lists_all_issues_with_their_assignee(cx: &mut TestAppContext) {
     assert_eq!(source.request_count(), 0);
 
     test.click("view-everyone", cx);
-    assert_eq!(source.last_request(), (everyone(AssigneeFilter::Anyone), None));
+    assert_eq!(source.last_request(), (everyone(None), None));
     test.act(cx, |window, _| {
         assert_eq!(row_count(window), 3);
         assert_eq!(label_of("assigned-to", window), "Assigned to Ada Example");
@@ -680,13 +714,18 @@ fn resolved_lists_the_users_resolved_issues(cx: &mut TestAppContext) {
 
     test.click("view-resolved", cx);
 
-    assert_eq!(source.last_request(), (resolved(None), None));
+    assert_eq!(
+        source.last_request(),
+        (
+            listing(ListingScope::Resolved, IssueFilters::default(), &["web-backend"]),
+            None
+        )
+    );
     test.act(cx, |window, _| {
         assert_eq!(row_count(window), 1);
         assert_eq!(shown_issue(window).as_deref(), Some("WEB-60 TypeError: example 60"));
         assert_eq!(label_of("sentry-status", window), "Resolved in Sentry");
         assert!(window.try_find("later").is_none());
-        assert!(window.try_find("assignee-filter").is_none());
     });
 }
 
@@ -719,27 +758,38 @@ fn the_assignee_filter_asks_sentry_again(cx: &mut TestAppContext) {
     let test = IssueTest::open_with_sentry(acme_settings(Path::new("/path/to/repo")), &[], source.clone(), cx);
     test.click("view-everyone", cx);
 
-    choose_next("assignee-filter", &test, cx);
-    assert_eq!(source.last_request(), (everyone(AssigneeFilter::Me), None));
+    test.click("open-filters", cx);
+    test.click("pick-assignee-Me", cx);
+    assert_eq!(source.last_request(), (everyone(Some(AssigneeFilter::Me)), None));
     test.act(cx, |window, _| {
         assert_eq!(row_count(window), 1);
         assert_eq!(label_of("assigned-to", window), "Assigned to Ada Example");
     });
 
-    choose_next("assignee-filter", &test, cx);
-    assert_eq!(source.last_request(), (everyone(AssigneeFilter::Unassigned), None));
+    // A second name widens the list, and taking the first away leaves only the second.
+    test.click("pick-assignee-Unassigned", cx);
+    test.act(cx, |window, _| assert_eq!(row_count(window), 2));
+    test.click("pick-assignee-Me", cx);
+    assert_eq!(
+        source.last_request(),
+        (everyone(Some(AssigneeFilter::Unassigned)), None)
+    );
     test.act(cx, |window, _| {
         assert_eq!(label_of("assigned-to", window), "Unassigned")
     });
 
-    // The people of the first list are still offered: Ada, then Robin.
-    choose_next("assignee-filter", &test, cx);
-    choose_next("assignee-filter", &test, cx);
+    // The people of the first list are still offered, and typing a part of a name finds them.
+    test.click("pick-assignee-Unassigned", cx);
+    type_into("filter-assignee", "rob", &test, cx);
+    test.act(cx, |window, _| {
+        assert!(window.try_find("pick-assignee-ada.example@example.com").is_none());
+    });
+    test.act(cx, |window, cx| window.press("enter", cx));
     let robin = AssigneeFilter::Person {
         name: "Robin Vale".to_string(),
         email: "robin.vale@example.com".to_string(),
     };
-    assert_eq!(source.last_request(), (everyone(robin), None));
+    assert_eq!(source.last_request(), (everyone(Some(robin)), None));
     test.act(cx, |window, _| {
         assert_eq!(shown_issue(window).as_deref(), Some("WEB-50 TypeError: example 50"));
     });
@@ -892,18 +942,27 @@ fn the_project_filter_narrows_new_and_mine_but_not_the_count(cx: &mut TestAppCon
         assert_eq!(show_more_label(window).as_deref(), Some("Show more (2 left)"));
     });
 
-    // The projects by name: web-backend, then worker.
-    choose_next("project-filter", &test, cx);
+    test.click("open-filters", cx);
+    test.click("pick-project-web-backend", cx);
     test.act(cx, |window, _| {
         assert_eq!(row_count(window), 10);
         assert_eq!(show_more_label(window).as_deref(), Some("Show more (1 left)"));
     });
-    choose_next("project-filter", &test, cx);
+    test.click("pick-project-web-backend", cx);
+    test.click("pick-project-worker", cx);
     test.act(cx, |window, _| {
         assert_eq!(row_count(window), 1);
         assert_eq!(shown_issue(window).as_deref(), Some("WEB-9 TypeError: example 9"));
     });
+    test.click("close-filters", cx);
+
+    // Each view has its own filters.
     test.click("view-mine", cx);
+    test.act(cx, |window, _| {
+        assert_eq!(row_count(window), 10);
+        assert!(window.try_find("remove-filter-project").is_none());
+    });
+    test.click("view-new", cx);
     test.act(cx, |window, _| assert_eq!(row_count(window), 1));
 
     test.click("later", cx);
@@ -915,12 +974,14 @@ fn an_empty_filtered_list_names_the_filter_and_can_clear_it(cx: &mut TestAppCont
     let mut test = IssueTest::open(Settings::default(), &[IssueStatus::Pending], cx);
     save_worker_issue(&test);
     test.reopen(cx);
-    choose_next("project-filter", &test, cx);
+    test.click("open-filters", cx);
+    test.click("pick-project-web-backend", cx);
+    test.click("close-filters", cx);
     test.click("ignore", cx);
     test.act(cx, |window, _| {
         assert_eq!(row_count(window), 0);
-        assert_eq!(label_of("empty-title", window), "No issues match the filter");
-        assert_eq!(label_of("empty-text", window), "Filtered by project web-backend.");
+        assert_eq!(label_of("empty-title", window), "No issues match the filters");
+        assert_eq!(label_of("empty-text", window), "Project: web-backend.");
     });
 
     test.click("clear-filters", cx);
@@ -930,40 +991,302 @@ fn an_empty_filtered_list_names_the_filter_and_can_clear_it(cx: &mut TestAppCont
 }
 
 #[gpui_kit::test]
-fn both_filters_go_into_the_request_and_the_project_carries_over(cx: &mut TestAppContext) {
+fn filters_go_into_the_request_together_and_stay_in_their_view(cx: &mut TestAppContext) {
     let mut worker_issue = issue_of("70", Some(sample_person("Ada Example")), SentryStatus::Unresolved);
     worker_issue.project = "worker".to_string();
     let mut issues = issues_of_everyone();
     issues.push(worker_issue);
     let source = RecordingSource::over(issues);
     let test = IssueTest::open_with_sentry(settings_with_worker(), &[IssueStatus::Pending], source.clone(), cx);
+    let projects = ["web-backend", "worker"];
     test.click("view-everyone", cx);
-
-    choose_next("project-filter", &test, cx);
-    choose_next("project-filter", &test, cx);
-    let worker = Some("worker");
-    assert_eq!(
-        source.last_request(),
-        (everyone_in(worker, AssigneeFilter::Anyone), None)
-    );
-    choose_next("assignee-filter", &test, cx);
-    assert_eq!(source.last_request(), (everyone_in(worker, AssigneeFilter::Me), None));
+    test.click("open-filters", cx);
+    test.click("pick-project-worker", cx);
+    test.click("pick-assignee-Me", cx);
+    let filters = IssueFilters {
+        assigned_to: vec![AssigneeFilter::Me],
+        ..in_project("worker")
+    };
+    let expected = (listing(ListingScope::Everyone, filters, &projects), None);
+    assert_eq!(source.last_request(), expected);
     test.act(cx, |window, _| {
         assert_eq!(row_count(window), 1);
         assert_eq!(shown_issue(window).as_deref(), Some("WEB-70 TypeError: example 70"));
     });
+    test.click("close-filters", cx);
 
     test.click("view-resolved", cx);
-    assert_eq!(source.last_request(), (resolved(worker), None));
+    let unfiltered = listing(ListingScope::Resolved, IssueFilters::default(), &projects);
+    assert_eq!(source.last_request(), (unfiltered, None));
+    test.click("view-everyone", cx);
+    assert_eq!(source.last_request(), expected);
+}
+
+#[gpui_kit::test]
+fn the_search_waits_until_the_user_stops_typing(cx: &mut TestAppContext) {
+    let source = RecordingSource::over(issues_of_everyone());
+    let test = IssueTest::open_with_sentry(acme_settings(Path::new("/path/to/repo")), &[], source.clone(), cx);
+    test.click("view-everyone", cx);
+    assert_eq!(source.request_count(), 1);
+
+    type_into("search-issues", "example 50", &test, cx);
+    assert_eq!(source.request_count(), 1);
+    stop_typing(cx);
+    assert_eq!(source.request_count(), 2);
+    assert_eq!(source.last_request().0.filters.search_text, "example 50");
+    test.act(cx, |window, cx| {
+        assert_eq!(row_count(window), 1);
+        assert_eq!(window.find("search-issues").focused(), Some(true));
+        window.input("0", cx);
+    });
+    stop_typing(cx);
     test.act(cx, |window, _| {
-        assert_eq!(label_of("empty-text", window), "Filtered by project worker.");
+        assert_eq!(row_count(window), 0);
+        assert_eq!(label_of("empty-text", window), "Search: example 500.");
+        assert_eq!(window.find("search-issues").focused(), Some(true));
+    });
+    test.click("clear-filters", cx);
+    test.act(cx, |window, _| assert_eq!(row_count(window), 3));
+}
+
+#[gpui_kit::test]
+fn new_is_searched_and_sorted_without_asking_sentry(cx: &mut TestAppContext) {
+    let source = RecordingSource::over(Vec::new());
+    let settings = acme_settings(Path::new("/path/to/repo"));
+    let test = IssueTest::open_with_sentry(settings, &[IssueStatus::Pending; 12], source.clone(), cx);
+    AppState::with_state(test.temp.path(), |state| {
+        for (issue_id, event_count) in [("3", 50), ("7", 900)] {
+            state.issues.get_mut(issue_id).unwrap().event_count = Some(event_count);
+        }
+        Ok(())
+    })
+    .unwrap();
+
+    // The orders by name: the longest waiting, last seen, first seen, most events.
+    for _ in 0..3 {
+        choose_next("sort-issues", &test, cx);
+    }
+    test.click("issue-3", cx);
+    test.act(cx, |window, cx| window.press("up", cx));
+    test.act(cx, |window, _| {
+        assert_eq!(shown_issue(window).as_deref(), Some("WEB-7 TypeError: example 7"));
     });
 
-    // The user has no saved issue in that project, so New lists all, and Everyone still knows the choice.
-    test.click("view-new", cx);
-    test.act(cx, |window, _| assert_eq!(row_count(window), 1));
+    type_into("search-issues", "web-1", &test, cx);
+    test.act(cx, |window, cx| window.press("enter", cx));
+    test.act(cx, |window, _| assert_eq!(row_count(window), 4));
+    assert_eq!(source.request_count(), 0);
+    cx.update(|cx| {
+        let watcher = &cx.global::<UiContext>().watcher;
+        assert_eq!(watcher.pending_issues().unwrap().len(), 12);
+    });
+}
+
+fn own_match_source(matching_ids: &[&str]) -> Arc<RecordingSource> {
+    Arc::new(RecordingSource {
+        sentry: FakeIssueSource {
+            issues: (1..=4).map(|number| sample_issue(&number.to_string())).collect(),
+            matching_ids: Some(matching_ids.iter().map(|issue_id| issue_id.to_string()).collect()),
+            ..FakeIssueSource::default()
+        },
+        ..RecordingSource::default()
+    })
+}
+
+#[gpui_kit::test]
+fn new_asks_sentry_which_issues_match_a_field_it_does_not_save(cx: &mut TestAppContext) {
+    let source = own_match_source(&["2", "4"]);
+    let settings = acme_settings(Path::new("/path/to/repo"));
+    let test = IssueTest::open_with_sentry(settings, &[IssueStatus::Pending; 3], source.clone(), cx);
+    test.click("open-filters", cx);
+    type_into("filter-environment", "production", &test, cx);
+    assert_eq!(source.request_count(), 0);
+    test.act(cx, |window, cx| window.press("enter", cx));
+
+    assert_eq!(source.request_count(), 1);
+    let (listing, _) = source.last_request();
+    assert_eq!(listing.scope, ListingScope::OwnMatches);
+    assert_eq!(listing.filters.values_of(FilterField::Environment), ["production"]);
+    // Issue 4 matches too, but it is not one of the saved issues.
+    test.act(cx, |window, _| {
+        assert_eq!(row_count(window), 1);
+        assert_eq!(shown_issue(window).as_deref(), Some("WEB-2 TypeError: example 2"));
+    });
+
+    // A check changes neither the filter nor the count, and only a new issue makes the window ask again.
+    let poll = |issue_ids: &[&str], cx: &mut TestAppContext| {
+        let issues = issue_ids.iter().map(|issue_id| sample_issue(issue_id)).collect();
+        cx.update(|cx| cx.global_mut::<UiContext>().apply_poll(Ok(issues)));
+        cx.run_until_parked();
+    };
+    poll(&["1", "2", "3"], cx);
+    assert_eq!(source.request_count(), 1);
+    poll(&["1", "2", "3", "4"], cx);
+    assert_eq!(source.request_count(), 2);
+    test.act(cx, |window, _| assert_eq!(row_count(window), 2));
+    cx.update(|cx| assert_eq!(cx.global::<UiContext>().watch_status.pending_count, 4));
+
+    test.click("close-filters", cx);
+    test.click("remove-filter-environment", cx);
+    test.act(cx, |window, _| {
+        assert_eq!(row_count(window), 4);
+        assert!(window.try_find("filter-chips").is_none());
+    });
+    assert_eq!(source.request_count(), 2);
+}
+
+#[gpui_kit::test]
+fn every_kind_of_filter_can_be_set_in_the_panel(cx: &mut TestAppContext) {
+    let source = RecordingSource::over(issues_of_everyone());
+    let test = IssueTest::open_with_sentry(acme_settings(Path::new("/path/to/repo")), &[], source.clone(), cx);
     test.click("view-everyone", cx);
-    assert_eq!(source.last_request(), (everyone_in(worker, AssigneeFilter::Me), None));
+    test.click("open-filters", cx);
+    test.click("pick-priority-high", cx);
+    test.click("pick-priority-medium", cx);
+    test.click("pick-level-error", cx);
+    choose_next("filter-last-seen", &test, cx);
+    test.act(cx, |window, _| {
+        // Badges are Bugbell's own, and Sentry does not say that it can search by users.
+        assert!(window.try_find("pick-badge-Snoozed").is_none());
+    });
+    show_more_filters(&test, cx);
+    type_into("filter-http-status", "500", &test, cx);
+    test.act(cx, |window, cx| window.press("enter", cx));
+    scroll_filters(-20_000., &test, cx);
+    type_into("filter-tag-name", "server", &test, cx);
+    type_into("filter-tag-value", "web-8", &test, cx);
+    test.click("add-tag-filter", cx);
+    test.act(cx, |window, _| assert!(window.try_find("filter-users").is_none()));
+
+    let (listing, _) = source.last_request();
+    let filters = listing.filters;
+    assert_eq!(filters.values_of(FilterField::Priority), ["high", "medium"]);
+    assert_eq!(filters.values_of(FilterField::Level), ["error"]);
+    assert_eq!(filters.last_seen, Some(SeenFilter::Within(SeenPeriod::Hour)));
+    assert_eq!(filters.values_of(FilterField::HttpStatus), ["500"]);
+    assert_eq!(filters.tags["server"], ["web-8"]);
+    test.act(cx, |window, _| {
+        assert_eq!(label_of("open-filters", window), "Filters, 5 on");
+        assert_eq!(
+            label_of("remove-filter-priority", window),
+            "Remove the filter Priority: High, Medium"
+        );
+    });
+    test.click("clear-panel-filters", cx);
+    assert_eq!(source.last_request().0, everyone(None));
+}
+
+#[gpui_kit::test]
+fn a_value_sentry_cannot_search_for_is_refused_with_the_reason(cx: &mut TestAppContext) {
+    let source = RecordingSource::over(issues_of_everyone());
+    let test = IssueTest::open_with_sentry(acme_settings(Path::new("/path/to/repo")), &[], source.clone(), cx);
+    test.click("view-everyone", cx);
+    test.click("open-filters", cx);
+    type_into("filter-environment", "production\\", &test, cx);
+    test.act(cx, |window, cx| window.press("enter", cx));
+    test.act(cx, |window, _| {
+        assert!(label_of("filter-problem", window).contains("backslash"));
+        assert!(window.try_find("filter-chips").is_none());
+    });
+    assert_eq!(source.request_count(), 1);
+}
+
+#[gpui_kit::test]
+fn escape_closes_the_filter_panel_and_then_the_window(cx: &mut TestAppContext) {
+    let test = IssueTest::open(Settings::default(), &[IssueStatus::Pending], cx);
+    test.click("open-filters", cx);
+    test.act(cx, |window, cx| {
+        window.click("filter-environment", cx);
+        window.press("escape", cx);
+    });
+    test.act(cx, |window, cx| {
+        assert!(window.try_find("filter-panel").is_none());
+        assert_eq!(window.find("open-filters").focused(), Some(true));
+        window.press("escape", cx);
+    });
+    assert!(cx.windows().is_empty());
+}
+
+#[gpui_kit::test]
+fn a_refused_search_keeps_the_filters_and_leads_to_them(cx: &mut TestAppContext) {
+    let source = RecordingSource::over(issues_of_everyone());
+    let test = IssueTest::open_with_sentry(acme_settings(Path::new("/path/to/repo")), &[], source.clone(), cx);
+    test.click("view-everyone", cx);
+    test.click("open-filters", cx);
+    *source.fail_with.lock().unwrap() = Some(AppError::SentryQueryRefused {
+        reason: "Invalid priority".to_string(),
+    });
+    test.click("pick-priority-low", cx);
+    test.click("close-filters", cx);
+    test.act(cx, |window, _| {
+        assert_eq!(label_of("empty-title", window), "Sentry did not accept the filters");
+        let text = label_of("empty-text", window);
+        assert!(
+            text.contains("Invalid priority") && text.contains("Priority: Low"),
+            "{text}"
+        );
+        assert!(window.try_find("remove-filter-priority").is_some());
+    });
+    test.click("change-filters", cx);
+    test.act(cx, |window, _| assert!(window.try_find("filter-panel").is_some()));
+}
+
+#[gpui_kit::test]
+fn a_late_answer_after_the_filter_changed_is_dropped(cx: &mut TestAppContext) {
+    let source = RecordingSource::over(issues_of_everyone());
+    let test = IssueTest::open_with_sentry(acme_settings(Path::new("/path/to/repo")), &[], source.clone(), cx);
+    test.click("view-everyone", cx);
+    test.click("open-filters", cx);
+    test.act(cx, |window, cx| {
+        window.click("pick-assignee-Me", cx);
+        window.click("pick-assignee-Me", cx);
+        window.click("pick-assignee-Unassigned", cx);
+    });
+    assert_eq!(source.request_count(), 4);
+    test.act(cx, |window, _| {
+        assert_eq!(row_count(window), 1);
+        assert_eq!(shown_issue(window).as_deref(), Some("WEB-51 TypeError: example 51"));
+    });
+}
+
+#[gpui_kit::test]
+fn the_views_are_remembered_without_other_people(cx: &mut TestAppContext) {
+    let source = RecordingSource::over(issues_of_everyone());
+    let mut test = IssueTest::open_with_sentry(
+        acme_settings(Path::new("/path/to/repo")),
+        &[IssueStatus::Pending, IssueStatus::Snoozed],
+        source.clone(),
+        cx,
+    );
+    test.click("open-filters", cx);
+    test.click("pick-level-fatal", cx);
+    test.click("close-filters", cx);
+    choose_next("sort-issues", &test, cx);
+    test.click("view-everyone", cx);
+    test.click("open-filters", cx);
+    test.click("pick-assignee-Me", cx);
+    test.click("pick-assignee-robin.vale@example.com", cx);
+    type_into("search-issues", "secret words", &test, cx);
+    test.reopen(cx);
+
+    let settings = Settings::load(test.temp.path()).unwrap();
+    let everyone_choices = settings.issue_views.choices(IssueView::Everyone);
+    assert_eq!(everyone_choices.filters.assigned_to, [AssigneeFilter::Me]);
+    assert_eq!(settings.issue_views.choices(IssueView::New).sort, IssueSort::LastSeen);
+    let settings_text = fs::read_to_string(test.temp.path().join("settings.json")).unwrap();
+    assert!(
+        !settings_text.contains("obin") && !settings_text.contains("secret"),
+        "{settings_text}"
+    );
+
+    // The window opens with the filter on and says so.
+    test.act(cx, |window, _| {
+        assert_eq!(row_count(window), 0);
+        assert_eq!(label_of("empty-text", window), "Level: Fatal.");
+        assert_eq!(label_of("open-filters", window), "Filters, 1 on");
+    });
+    test.click("clear-all-filters", cx);
+    test.act(cx, |window, _| assert_eq!(row_count(window), 1));
 }
 
 fn open_two_issues(source: &Arc<RecordingSource>, cx: &mut TestAppContext) -> IssueTest {

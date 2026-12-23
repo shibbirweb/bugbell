@@ -6,6 +6,7 @@ use serde_json::Value;
 use ureq::Agent;
 
 use crate::actions::filter_issues::{IssueListing, sentry_query};
+use crate::actions::quote_sentry_data::clean_line;
 use crate::config::settings::Settings;
 use crate::models::event::Event;
 use crate::models::issue::{Assignee, AssigneeKind, Issue, Priority, SentryStatus};
@@ -75,7 +76,7 @@ impl IssueSource for SentryClient {
                 ("limit", "100".to_string()),
             ];
             query.extend(cursor.map(|cursor| ("cursor", cursor)));
-            let page = self.get_issues(settings, token, query)?;
+            let page = self.get_issues(settings, token, query, org_not_found(settings))?;
             issues.extend(page.issues);
             cursor = page.next_cursor;
             if cursor.is_none() {
@@ -98,12 +99,20 @@ impl IssueSource for SentryClient {
         let mut query = vec![
             ("query", sentry_query.search_text),
             ("statsPeriod", "90d".to_string()),
-            ("sort", "date".to_string()),
+            ("sort", sentry_query.sort.to_string()),
             ("limit", settings.issues_per_load.to_string()),
         ];
+        // Sentry answers with HTTP 404 for an environment it does not know.
+        let not_found = if sentry_query.environments.is_empty() {
+            org_not_found(settings)
+        } else {
+            AppError::SentryEnvironmentNotFound
+        };
         query.extend(sentry_query.projects.into_iter().map(|project| ("project", project)));
+        let environments = sentry_query.environments.into_iter();
+        query.extend(environments.map(|environment| ("environment", environment)));
         query.extend(cursor.map(|cursor| ("cursor", cursor.to_string())));
-        self.get_issues(settings, token, query)
+        self.get_issues(settings, token, query, not_found)
     }
 
     fn fetch_issue(&self, settings: &Settings, token: &str, issue_id: &str) -> Result<Issue, AppError> {
@@ -146,11 +155,9 @@ impl SentryClient {
         settings: &Settings,
         token: &str,
         query: Vec<(&'static str, String)>,
+        not_found: AppError,
     ) -> Result<IssuePage, AppError> {
-        let org_not_found = AppError::SentryOrgNotFound {
-            org_slug: settings.org_slug.trim().to_string(),
-        };
-        let answer = self.get(settings, token, "", query, org_not_found)?;
+        let answer = self.get(settings, token, "", query, not_found)?;
         Ok(IssuePage {
             issues: parse_issues(&answer.body)?,
             next_cursor: answer.next_cursor,
@@ -209,9 +216,23 @@ impl SentryClient {
         })?;
         match response.status().as_u16() {
             200 => {}
+            400 => {
+                let body = response.body_mut().read_to_string().unwrap_or_default();
+                return Err(AppError::SentryQueryRefused {
+                    reason: refusal_reason(&body),
+                });
+            }
             401 => return Err(AppError::SentryTokenRejected),
             403 => return Err(AppError::SentryMissingScope),
             404 => return Err(not_found),
+            429 => {
+                let resets_at = response
+                    .headers()
+                    .get("x-sentry-rate-limit-reset")
+                    .and_then(|reset| reset.to_str().ok())
+                    .and_then(|reset| reset.trim().parse().ok());
+                return Err(AppError::SentryRateLimited { resets_at });
+            }
             status => return Err(AppError::SentryStatus { status }),
         }
         let next_cursor = response
@@ -227,6 +248,19 @@ impl SentryClient {
             })?;
         Ok(SentryAnswer { body, next_cursor })
     }
+}
+
+fn org_not_found(settings: &Settings) -> AppError {
+    AppError::SentryOrgNotFound {
+        org_slug: settings.org_slug.trim().to_string(),
+    }
+}
+
+/// What Sentry says is wrong with a request, on one line. Empty when it does not say.
+fn refusal_reason(body: &str) -> String {
+    let answer: Value = serde_json::from_str(body).unwrap_or_default();
+    let reason = answer.get("detail").and_then(Value::as_str).unwrap_or_default();
+    clean_line(reason, 300)
 }
 
 /// The issue list JSON must be an array; an item that cannot be read, or has no id, is skipped so one odd issue never

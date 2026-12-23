@@ -82,9 +82,26 @@ The views list a page at a time (the **Issues per load** setting, 10 by default)
 list. Everyone and Resolved are read from Sentry only when you open them, refresh them or ask for more. They never
 notify or count: every check still reads only the issues assigned to you, all of them.
 
-Every view has a filter by project. Everyone also has one by assignee: anyone, you, unassigned, or a person or team by
-name, taken from the issues loaded so far. Filters only change what the window lists, never the count in the menu bar
-or the notifications.
+The search box finds issues by title, message or short id. **Filter** opens a panel beside the list:
+
+| Filters | Where |
+|---|---|
+| Project, priority, level, last seen, first seen, number of events | Every view |
+| Environment, release, first release, error type, handled or unhandled, browser, system, category, URL, HTTP status, any other tag by name and value | Every view, answered by Sentry |
+| Assigned to: you, unassigned, a person or a team | Everyone |
+| Bugbell's badge | Mine |
+| Number of users | New and Mine |
+
+You can choose several values for one filter; an issue then matches with any of them. Values you type match exactly, so
+a `*` is only a star. Bugbell offers the values it has seen in the issues and events loaded so far. The filters that are
+on stand under the search box, each with a cross. New and Mine search only titles and short ids, because the message is
+not saved on your Mac.
+
+**Sort** orders the list by last seen, first seen, events or users, and in New and Mine also by priority.
+
+Each view remembers its filters and its order in `settings.json` when you close the window, but no search text, no tag
+about a person, and nobody else's name or email address. Filters only change what the window lists, never the count in
+the menu bar or the notifications.
 
 The refresh button above an issue asks Sentry for that one issue again, for example after a teammate changed it. It
 keeps a prompt you edited, notifies nothing and does not count as a check. **Open replay** opens the session replay of

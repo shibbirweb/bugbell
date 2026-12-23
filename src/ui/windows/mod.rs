@@ -6,6 +6,7 @@ use gpui_kit::{
 use crate::ui::{UiContext, theme};
 
 mod badge;
+mod filter_panel;
 mod issue_details;
 pub mod issues;
 pub mod settings;

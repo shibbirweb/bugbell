@@ -1,6 +1,9 @@
 use std::fs;
 use std::path::PathBuf;
 
+use app::actions::filter_issues::{AssigneeFilter, FilterField, IssueFilters, IssueView, SeenFilter, SeenPeriod};
+use app::actions::remember_views::{IssueViews, ViewChoices};
+use app::actions::sort_issues::IssueSort;
 use app::config::paths::AppPaths;
 use app::config::settings::{OpenClaudeIn, ProjectMapping, Settings, format_project_mappings, parse_project_mappings};
 use app::support::errors::AppError;
@@ -79,6 +82,77 @@ fn settings_file_uses_the_documented_format() {
             ],
         })
     );
+}
+
+/// Filters as a user could choose them, with other people in several places.
+fn filters_with_people() -> IssueFilters {
+    let mut filters = IssueFilters {
+        search_text: "robin".to_string(),
+        assigned_to: vec![
+            AssigneeFilter::Me,
+            AssigneeFilter::Person {
+                name: "Robin Vale".to_string(),
+                email: "robin.vale@example.com".to_string(),
+            },
+            AssigneeFilter::Unassigned,
+        ],
+        last_seen: Some(SeenFilter::OlderThan(SeenPeriod::TwoWeeks)),
+        first_seen: Some(SeenFilter::Within(SeenPeriod::Hour)),
+        events_at_least: Some(10),
+        users_at_least: Some(2),
+        is_handled: Some(false),
+        ..IssueFilters::default()
+    };
+    filters.toggle_value(FilterField::Priority, "high");
+    filters.toggle_value(FilterField::Release, "shop@1.4.2");
+    filters.toggle_value(FilterField::Url, "https://robin.vale@example.com/");
+    filters.toggle_tag("server", "web-8");
+    filters.toggle_tag("user.name", "robin");
+    filters.toggle_tag("owner", "robin.vale@example.com");
+    filters
+}
+
+#[test]
+fn the_views_are_saved_without_other_people_and_load_back() {
+    let config_dir = TempDir::new("settings-views");
+    let mut settings = Settings::default();
+    *settings.issue_views.choices_mut(IssueView::Everyone) = ViewChoices {
+        filters: filters_with_people(),
+        sort: IssueSort::MostEvents,
+    };
+
+    settings.save(config_dir.path()).unwrap();
+
+    let settings_text = fs::read_to_string(config_dir.path().join("settings.json")).unwrap();
+    assert!(!settings_text.contains("obin"), "{settings_text}");
+    let loaded = Settings::load(config_dir.path()).unwrap();
+    let everyone = loaded.issue_views.choices(IssueView::Everyone);
+    assert_eq!(everyone.sort, IssueSort::MostEvents);
+    let mut expected = filters_with_people();
+    expected.search_text.clear();
+    expected.assigned_to = vec![AssigneeFilter::Me, AssigneeFilter::Unassigned];
+    expected.values.remove(&FilterField::Url);
+    expected.tags.retain(|name, _| name == "server");
+    assert_eq!(everyone.filters, expected);
+    assert_eq!(loaded.issue_views.choices(IssueView::New), &ViewChoices::default());
+}
+
+#[test]
+fn views_that_cannot_be_read_do_not_lose_the_other_settings() {
+    let config_dir = TempDir::new("settings-odd-views");
+    let settings_path = config_dir.path().join("settings.json");
+    for views in [r#"{"new": {"sort": "by_color"}}"#, "[1]", "null"] {
+        fs::write(
+            &settings_path,
+            format!(r#"{{"org_slug": "acme", "issue_views": {views}}}"#),
+        )
+        .unwrap();
+
+        let settings = Settings::load(config_dir.path()).unwrap();
+
+        assert_eq!(settings.org_slug, "acme");
+        assert_eq!(settings.issue_views, IssueViews::default());
+    }
 }
 
 #[test]

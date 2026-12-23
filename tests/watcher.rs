@@ -1,13 +1,16 @@
 use std::fs;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use app::actions::build_prompt::action_instructions;
 use app::actions::filter_issues::{IssueFilters, IssueListing, ListingScope};
+use app::actions::sort_issues::IssueSort;
 use app::config::settings::{OpenClaudeIn, ProjectMapping, Settings};
 use app::config::templates::Templates;
 use app::models::issue::{AppState, IssueStatus, Priority, SentryStatus};
-use app::services::watcher::{PollOutcome, Watcher, WatcherServices, fetch_assignments, fetch_issue_page};
+use app::services::watcher::{
+    PollOutcome, Watcher, WatcherServices, fetch_assignments, fetch_issue_page, fetch_own_matches,
+};
 use app::support::action::Action;
 use app::support::errors::AppError;
 use app::testing::{
@@ -889,6 +892,8 @@ fn a_page_for_the_window_needs_a_token_and_changes_no_state() {
     let listing = IssueListing {
         scope: ListingScope::Everyone,
         filters: IssueFilters::default(),
+        sort: IssueSort::ViewOrder,
+        known_projects: Vec::new(),
     };
     let fetch = || fetch_issue_page(&issue_source, &secret_store, setup.watcher.settings(), &listing, None);
 
@@ -898,6 +903,29 @@ fn a_page_for_the_window_needs_a_token_and_changes_no_state() {
 
     assert_eq!(setup.state_file_text(), state_before);
     assert_eq!(setup.notified_batches().len(), 1);
+}
+
+#[test]
+fn all_own_matches_are_read_page_by_page() {
+    let setup = Setup::new("watcher-matches").with_pending_issue_two();
+    let issue_source = FakeIssueSource {
+        issues: (1..=250).map(|number| sample_issue(&number.to_string())).collect(),
+        ..FakeIssueSource::default()
+    };
+    let secret_store = FakeSecretStore {
+        token: Mutex::new(Some("test-token".to_string())),
+    };
+    let listing = IssueListing {
+        scope: ListingScope::OwnMatches,
+        filters: IssueFilters::default(),
+        sort: IssueSort::ViewOrder,
+        known_projects: Vec::new(),
+    };
+
+    let matches = fetch_own_matches(&issue_source, &secret_store, setup.watcher.settings(), &listing).unwrap();
+
+    assert_eq!(matches.issues.len(), 250);
+    assert_eq!(matches.next_cursor, None);
 }
 
 #[test]

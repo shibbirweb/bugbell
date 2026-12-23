@@ -383,6 +383,33 @@ pub fn fetch_issue_page(
     issue_source.fetch_page(settings, &token, listing, cursor)
 }
 
+/// Reads the token and fetches all of the user's own issues that match a filter only Sentry can answer, for New and Mine.
+/// It reads as many pages as a check does. Nothing from it is saved.
+pub fn fetch_own_matches(
+    issue_source: &dyn IssueSource,
+    secret_store: &dyn SecretStore,
+    settings: &Settings,
+    listing: &IssueListing,
+) -> Result<IssuePage, AppError> {
+    let max_pages = 5;
+    let token = token_when_set_up(secret_store, settings)?;
+    let settings = Settings {
+        issues_per_load: 100,
+        ..settings.clone()
+    };
+    let mut matches = IssuePage::default();
+    for _ in 0..max_pages {
+        let page = issue_source.fetch_page(&settings, &token, listing, matches.next_cursor.as_deref())?;
+        matches.issues.extend(page.issues);
+        matches.next_cursor = page.next_cursor;
+        if matches.next_cursor.is_none() {
+            break;
+        }
+    }
+    matches.next_cursor = None;
+    Ok(matches)
+}
+
 /// Reads the token and fetches one issue as it is now, for Refresh.
 pub fn fetch_issue(
     issue_source: &dyn IssueSource,

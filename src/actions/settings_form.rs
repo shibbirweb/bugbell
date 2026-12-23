@@ -1,6 +1,7 @@
 use std::ops::RangeInclusive;
 use std::path::PathBuf;
 
+use crate::actions::remember_views::IssueViews;
 use crate::config::settings::{
     OpenClaudeIn, Settings, clamp_issues_per_load, format_project_mappings, parse_project_mappings,
 };
@@ -35,7 +36,7 @@ pub fn form_from_settings(settings: &Settings) -> SettingsForm {
 }
 
 /// Checks the form and turns it into settings. A blank Sentry URL means sentry.io; minutes below 1 become 1; issues
-/// per load are kept within 5 to 100.
+/// per load are kept within 5 to 100. The form knows nothing of the Issue window's filters, so they are left empty.
 pub fn settings_from_form(form: &SettingsForm) -> Result<Settings, AppError> {
     let mut sentry_base_url = form.sentry_base_url.trim().trim_end_matches('/').to_string();
     if sentry_base_url.is_empty() {
@@ -68,6 +69,7 @@ pub fn settings_from_form(form: &SettingsForm) -> Result<Settings, AppError> {
         start_at_login: form.start_at_login,
         issues_per_load: clamp_issues_per_load(u32::try_from(form.issues_per_load).unwrap_or(0)),
         projects,
+        issue_views: IssueViews::default(),
     })
 }
 

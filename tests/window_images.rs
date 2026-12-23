@@ -135,6 +135,28 @@ fn main() {
                 window.click("tab-details", cx);
             },
         );
+        let filter_images: [(&str, &[PrepareStep]); 4] = [
+            ("filters", &[open_everyone, open_filters]),
+            ("filters-small", &[make_small, open_everyone, open_filters]),
+            (
+                "filters-more-small",
+                &[make_small, open_everyone, open_filters, open_more_filters],
+            ),
+            (
+                "filters-chips-small",
+                &[
+                    make_small,
+                    open_everyone,
+                    open_filters,
+                    open_more_filters,
+                    close_filters,
+                ],
+            ),
+        ];
+        for (name, steps) in filter_images {
+            let image_path = image_folder.join(format!("{name}-{}.png", theme_mode.name()));
+            render_window(&image_path, theme_mode, made_up_issues(), windows::issues::open, steps);
+        }
         let detail_images: [(&str, PrepareStep); 3] = [
             ("details-error", scroll_to_error),
             ("details-request", scroll_to_request),
@@ -169,6 +191,46 @@ fn main() {
             },
         );
     }
+}
+
+fn make_small(window: &mut Window, cx: &mut App) {
+    window.resize(size(px(920.), px(560.)));
+    window.bounds_changed(cx);
+}
+
+fn open_everyone(window: &mut Window, cx: &mut App) {
+    window.click("view-everyone", cx);
+}
+
+fn open_filters(window: &mut Window, cx: &mut App) {
+    window.click("open-filters", cx);
+    window.click("pick-priority-high", cx);
+    window.click("pick-priority-medium", cx);
+    window.click("pick-assignee-Me", cx);
+}
+
+/// Sets one filter of each kind under More, so the chips have to scroll.
+fn open_more_filters(window: &mut Window, cx: &mut App) {
+    let to_the_end = ScrollDelta::Pixels(point(px(0.), px(-20_000.)));
+    window.click("pick-level-error", cx);
+    window.scroll("filter-rows", to_the_end, cx);
+    window.click("more-filters", cx);
+    window.scroll("filter-rows", to_the_end, cx);
+    window.click("filter-http-status", cx);
+    window.input("500", cx);
+    window.press("enter", cx);
+    window.click("pick-category-error", cx);
+    window.scroll("filter-rows", to_the_end, cx);
+    window.click("filter-tag-name", cx);
+    window.input("server", cx);
+    window.click("filter-tag-value", cx);
+    window.input("web-8", cx);
+    window.press("enter", cx);
+    window.scroll("filter-rows", to_the_end, cx);
+}
+
+fn close_filters(window: &mut Window, cx: &mut App) {
+    window.click("close-filters", cx);
 }
 
 fn open_details(window: &mut Window, cx: &mut App) {
@@ -453,7 +515,7 @@ fn render_window(
     let issue_source = FakeIssueSource {
         issues: made_up_sentry_issues(),
         events: [("12".to_string(), preview_event())].into(),
-        fail_with: None,
+        ..FakeIssueSource::default()
     };
     let secret_store = Arc::new(FakeSecretStore {
         token: Mutex::new(Some("test-token".to_string())),

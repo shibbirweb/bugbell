@@ -60,6 +60,11 @@ pub fn clock_time(moment: i64, time_zone: TimeZone) -> String {
         .unwrap_or_default()
 }
 
+/// A time Sentry sent in unix seconds.
+pub fn seen_at(sentry_time: Option<&str>) -> Option<i64> {
+    read_time(sentry_time).map(Timestamp::as_second)
+}
+
 fn read_time(sentry_time: Option<&str>) -> Option<Timestamp> {
     sentry_time?.parse().ok()
 }

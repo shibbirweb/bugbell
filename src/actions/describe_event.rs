@@ -1,5 +1,6 @@
+use crate::actions::filter_issues::is_personal_name;
 use crate::actions::quote_sentry_data::{clean_line, data_block, shorten_lines, without_query_strings};
-use crate::models::event::{Event, EventException, EventTag, StackFrame};
+use crate::models::event::{Event, EventException, StackFrame};
 
 /// What an event placeholder becomes. `event` is `None` while it is not loaded or could not be loaded; then, and when
 /// the event has no such data, the placeholder says so in a few words. `None` for a name that is not one of these.
@@ -119,27 +120,13 @@ fn tag_list(event: &Event) -> Option<String> {
     let lines: Vec<String> = event
         .tags
         .iter()
-        .filter(|tag| !is_personal(tag))
+        .filter(|tag| !is_personal_name(&tag.key))
         .map(|tag| format!("{}: {}", safe_line(&tag.key, 100), safe_line(&tag.value, 300)))
         .collect();
     if lines.is_empty() {
         return None;
     }
     Some(data_block("tags", &shorten_lines(lines, 2_000)))
-}
-
-/// Sentry adds a `user` tag with the id, email or address of the affected user, and apps add their own tags of that kind.
-fn is_personal(tag: &EventTag) -> bool {
-    let key = tag.key.to_lowercase();
-    key.split(|character: char| !character.is_alphanumeric()).any(|word| {
-        word == "ip"
-            || word.starts_with("ipaddr")
-            || [
-                "user", "email", "phone", "cookie", "header", "auth", "token", "session", "query",
-            ]
-            .iter()
-            .any(|private_word| word.contains(private_word))
-    })
 }
 
 fn request_line(event: &Event) -> Option<String> {

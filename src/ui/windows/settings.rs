@@ -153,10 +153,11 @@ impl SettingsWindow {
 
     /// Saves everything and returns what the user must still read; nothing means the window can close.
     fn save_form(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Status> {
-        let settings = match self.read_form(cx).and_then(|form| settings_from_form(&form)) {
+        let mut settings = match self.read_form(cx).and_then(|form| settings_from_form(&form)) {
             Ok(settings) => settings,
             Err(error) => return Some(Status::new(Tone::Error, error.to_string())),
         };
+        settings.issue_views = cx.global::<UiContext>().watcher.settings().issue_views.clone();
         if let Err(error) = settings.save(&cx.global::<UiContext>().paths.config_dir) {
             return Some(Status::new(Tone::Error, error.to_string()));
         }

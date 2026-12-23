@@ -2,6 +2,8 @@ use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 
+use app::actions::remember_views::{IssueViews, ViewChoices};
+use app::actions::sort_issues::IssueSort;
 use app::config::settings::{OpenClaudeIn, ProjectMapping, Settings};
 use app::jobs::check_assignments::PollCommand;
 use app::support::errors::AppError;
@@ -151,6 +153,13 @@ fn the_window_shows_the_saved_settings_and_saves_them_unchanged(cx: &mut TestApp
             sentry_project: "web-backend".to_string(),
             repo_path: repo_folder.path().to_path_buf(),
         }],
+        issue_views: IssueViews {
+            mine: ViewChoices {
+                sort: IssueSort::Priority,
+                ..ViewChoices::default()
+            },
+            ..IssueViews::default()
+        },
     };
     let test = SettingsTest::open(settings.clone(), FakeIssueSource::default(), cx);
     test.act(cx, |window, cx| window.click("save", cx));

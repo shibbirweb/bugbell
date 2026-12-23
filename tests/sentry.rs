@@ -3,11 +3,14 @@ use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
-use app::actions::filter_issues::{AssigneeFilter, IssueFilters, IssueListing, ListingScope};
+use app::actions::describe_issue::clock_time;
+use app::actions::filter_issues::{AssigneeFilter, FilterField, IssueFilters, IssueListing, ListingScope};
+use app::actions::sort_issues::IssueSort;
 use app::config::settings::{ProjectMapping, Settings};
 use app::models::issue::{AssigneeKind, Priority, SentryStatus};
 use app::services::sentry::{IssuePage, IssueSource, SentryClient};
 use app::support::errors::AppError;
+use jiff::tz::TimeZone;
 
 #[test]
 fn one_page_sends_the_documented_request_and_maps_every_field() {
@@ -322,7 +325,7 @@ fn everyone_asks_for_one_page_of_the_mapped_projects() {
     let settings = mapped_settings_for(&server.base_url());
 
     let page = SentryClient::new()
-        .fetch_page(&settings, "test-token", &everyone(AssigneeFilter::Anyone), None)
+        .fetch_page(&settings, "test-token", &everyone(IssueFilters::default()), None)
         .expect("fetch succeeds");
 
     let requests = server.finish();
@@ -376,13 +379,22 @@ fn the_next_page_sends_the_cursor_and_the_last_one_has_none() {
 }
 
 #[test]
-fn both_filters_are_part_of_the_request() {
+fn filters_and_sort_are_part_of_every_page_request() {
     let server = MockSentry::start(vec![CannedResponse::json(200, &[], "[]")]);
-    let mut listing = everyone(AssigneeFilter::Person {
-        name: "Robin Vale".to_string(),
-        email: "robin.vale@example.com".to_string(),
-    });
-    listing.filters.project = Some("mobile-api".to_string());
+    let mut filters = IssueFilters {
+        assigned_to: vec![AssigneeFilter::Person {
+            name: "Robin Vale".to_string(),
+            email: "robin.vale@example.com".to_string(),
+        }],
+        ..IssueFilters::default()
+    };
+    filters.toggle_value(FilterField::Project, "mobile-api");
+    filters.toggle_value(FilterField::Environment, "production");
+    filters.toggle_value(FilterField::Environment, "staging & more");
+    let listing = IssueListing {
+        sort: IssueSort::MostUsers,
+        ..everyone(filters)
+    };
 
     SentryClient::new()
         .fetch_page(
@@ -395,13 +407,85 @@ fn both_filters_are_part_of_the_request() {
 
     let requests = server.finish();
     let request = &requests[0];
+    assert_eq!(request.method, "GET");
     assert_eq!(
         request.query_value("query").as_deref(),
         Some(r#"is:unresolved assigned:"robin.vale@example.com""#)
     );
-    assert_eq!(request.query.iter().filter(|(name, _)| name == "project").count(), 1);
-    assert_eq!(request.query_value("project").as_deref(), Some("mobile-api"));
+    assert_eq!(request.query_values("project"), ["mobile-api"]);
+    assert_eq!(request.query_values("environment"), ["production", "staging & more"]);
+    assert_eq!(request.query_value("sort").as_deref(), Some("user"));
     assert_eq!(request.query_value("cursor").as_deref(), Some("0:25:0"));
+}
+
+#[test]
+fn a_refused_search_says_what_sentry_says() {
+    let answers = [
+        (
+            r#"{"detail": "Invalid priority value of 'x'"}"#,
+            "Invalid priority value of 'x'",
+        ),
+        ("not json", ""),
+    ];
+    for (body, reason) in answers {
+        let server = MockSentry::start(vec![CannedResponse::json(400, &[], body)]);
+
+        let result = SentryClient::new().fetch_page(
+            &mapped_settings_for(&server.base_url()),
+            "test-token",
+            &resolved(),
+            None,
+        );
+
+        server.finish();
+        let error = AppError::SentryQueryRefused {
+            reason: reason.to_string(),
+        };
+        assert!(error.to_string().contains("HTTP 400") && error.to_string().contains(reason));
+        assert_eq!(result, Err(error));
+    }
+}
+
+#[test]
+fn an_unknown_environment_is_not_blamed_on_the_org_slug() {
+    let server = MockSentry::start(vec![CannedResponse::json(404, &[], "{}")]);
+    let mut filters = IssueFilters::default();
+    filters.toggle_value(FilterField::Environment, "no-such-place");
+
+    let result = SentryClient::new().fetch_page(
+        &mapped_settings_for(&server.base_url()),
+        "test-token",
+        &everyone(filters),
+        None,
+    );
+
+    server.finish();
+    assert_eq!(result, Err(AppError::SentryEnvironmentNotFound));
+}
+
+#[test]
+fn the_rate_limit_says_when_to_try_again() {
+    let reset = ("X-Sentry-Rate-Limit-Reset", "1766000000");
+    for (headers, resets_at) in [(vec![reset], Some(1_766_000_000)), (Vec::new(), None)] {
+        let server = MockSentry::start(vec![CannedResponse::json(429, &headers, "{}")]);
+
+        let result = SentryClient::new().fetch_page(
+            &mapped_settings_for(&server.base_url()),
+            "test-token",
+            &resolved(),
+            None,
+        );
+
+        server.finish();
+        assert_eq!(result, Err(AppError::SentryRateLimited { resets_at }));
+    }
+    let clock_time = clock_time(1_766_000_059, TimeZone::system());
+    let known = AppError::SentryRateLimited {
+        resets_at: Some(1_766_000_000),
+    };
+    assert!(known.to_string().ends_with(&format!("try again at {clock_time}")));
+    let unknown = AppError::SentryRateLimited { resets_at: None };
+    assert!(unknown.to_string().ends_with("try again in a minute"));
 }
 
 #[test]
@@ -412,7 +496,7 @@ fn everyone_without_mapped_projects_asks_nothing() {
         .fetch_page(
             &settings_for(&server.base_url(), "acme"),
             "test-token",
-            &everyone(AssigneeFilter::Anyone),
+            &everyone(IssueFilters::default()),
             None,
         )
         .expect("nothing to fetch");
@@ -617,20 +701,19 @@ fn a_merged_issue_or_one_without_an_id_is_not_taken_over() {
     server.finish();
 }
 
-fn everyone(assigned_to: AssigneeFilter) -> IssueListing {
+fn everyone(filters: IssueFilters) -> IssueListing {
     IssueListing {
         scope: ListingScope::Everyone,
-        filters: IssueFilters {
-            project: None,
-            assigned_to,
-        },
+        filters,
+        sort: IssueSort::ViewOrder,
+        known_projects: Vec::new(),
     }
 }
 
 fn resolved() -> IssueListing {
     IssueListing {
         scope: ListingScope::Resolved,
-        filters: IssueFilters::default(),
+        ..everyone(IssueFilters::default())
     }
 }
 
@@ -707,6 +790,14 @@ impl RecordedRequest {
             .iter()
             .find(|(query_name, _)| query_name == name)
             .map(|(_, value)| value.clone())
+    }
+
+    fn query_values(&self, name: &str) -> Vec<&str> {
+        self.query
+            .iter()
+            .filter(|(query_name, _)| query_name == name)
+            .map(|(_, value)| value.as_str())
+            .collect()
     }
 
     fn header(&self, name: &str) -> Option<String> {
