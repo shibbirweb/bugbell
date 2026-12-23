@@ -312,6 +312,7 @@ Parallel runs (D21, D27): parts 3 and 4 may run at the same time after part 2, a
 - D57 (2026-12-23): the Issue window gets a Refresh button that loads only the issue on screen, built in part 7j beside the other single-issue request. It never notifies and never overwrites an edited prompt. Reason: the user wants to fetch the current issue after someone updated it.
 - D58 (2026-12-23): the Issue window shows Sentry's priority (high, medium, low) on every row and in the header, and templates get `{priority}`; built in part 7j. Reason: the user asked for the priority.
 - D59 (2026-12-23): an Open replay button and `{replay_link}` for Sentry's Session Replay, built in part 7j. The recording opens in the browser. Reason: the user asked for session replay; playing it inside Bugbell needs a web view, which the user ruled out (D2).
+- D60 (2026-12-23): the Issue window also filters by project, in every view and together with the assignee filter; built in part 7i, which was already running. Reason: the user asked for it.
 
 ## Handoff
 
