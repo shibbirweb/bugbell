@@ -265,7 +265,8 @@ Download the file for your computer from the
 | Linux, 64-bit (preview) | `Bugbell-0.0.0-linux-x86_64.tar.gz` |
 
 **Windows and Linux are a preview.** They are built, tested and started automatically for every change, but nobody has
-used them by hand yet. Please [report](https://github.com/shibbirweb/bugbell/issues) what does not work.
+used them by hand yet. Please [report](https://github.com/shibbirweb/bugbell/issues) what does not work. One thing is known: starting Bugbell a second
+time there runs a second copy, and both notify you. Quit one from its tray menu.
 
 Each file has a `.sha256` file next to it. To check a download, run `shasum -a 256 -c <file>.sha256` (on Linux
 `sha256sum -c <file>.sha256`) in the folder that holds both.
