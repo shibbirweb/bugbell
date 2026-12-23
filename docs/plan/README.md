@@ -227,6 +227,7 @@ Keychain entry: service `bugbell`, account `sentry-token`.
 | 8b | #9 | `part-08b-readme-and-diagram.md` | README with logo header, LICENSE.md, THIRD_PARTY_NOTICES.md, logo SVGs, interactive diagram page and static SVG, Pages workflow (D27) |
 | 8c | #12 | `part-08c-landing-page.md` | Next.js static landing page in `website/` with shadcn/ui, Magic UI and Motion, deployed to GitHub Pages with the diagram at `/diagram/` (D28) |
 | 9 | #9 | `part-09-docs-and-check.md` | README, LICENSE, third-party notices, full test and lint run, end-to-end checks in `checks.md` |
+| 10 | #10 | `part-10-windows-and-linux.md` | Windows and Linux builds, tests and packages, and the Release workflow for all three systems (D70) |
 
 Parallel runs (D21, D27): parts 3 and 4 may run at the same time after part 2, and parts 8 and 8b need no Rust code from them, so they run alongside 3 and 4. Parts 5 and 6 after 3 and 4 are merged; part 7 after 5 and 6 are merged. Part 9 runs alone, last. Parallel parts each run in their own git worktree at `worktrees/part-<n>` (git-ignored) on branch `part-<n>`, created by the advisor with `git worktree add`; the advisor merges them into `main` once both pass their checks and CI, then removes each worktree (`git worktree remove`) and its local build output so no `target/` is left behind.
 
@@ -255,7 +256,8 @@ Parallel runs (D21, D27): parts 3 and 4 may run at the same time after part 2, a
 - [x] Part 8 release workflow (2026-12-18, merged into `main`)
 - [x] Part 8b README, license and diagram (2026-12-18, merged into `main`)
 - [x] Part 8c landing page (2026-12-18, merged into `main`)
-- [ ] Part 9 docs and check
+- [x] Part 9 docs and check (2026-12-24, merged into `main`; the user tested the app on their own instead of the 12 guided steps, D70)
+- [ ] Part 10 Windows and Linux, and the release setup
 
 ## Decisions
 
@@ -328,6 +330,7 @@ Parallel runs (D21, D27): parts 3 and 4 may run at the same time after part 2, a
 - D67 (2026-12-24): part 7m starts beside part 7l instead of after it, in its own worktree `worktrees/part-7m` on the local branch `part-7m`, cut from `part-9` at `1ae0341` and handled like `part-7k` in D66. CI builds the arm64 app on `macos-26-intel` too, with a check of the app's processor. Reason: the user asked why things wait and to continue until finished; most of the waiting was for arm64 runners. Changes D53 for CI only: the Release workflow still uses `macos-latest` for arm64 until the user decides, once CI has built the app this way and the full test has shown that it runs.
 - D68 (2026-12-24): all feature code is finished and joined first, then CI checks it once for all parts; parts no longer wait for a CI run of their own. Reason: the user's words, "keep develop the app. in last we will check the ci, as we are getting shortage of mac in CI".
 - D69 (2026-12-24): `part-9` is merged into `main` before the full test, not after it. Reason: the user tried the newest app, said "looks good" and chose "Merge now". Changes the order in D52; the full test still comes before the first release, above all the click on a real notification and the number fields in Settings (F7g08).
+- D70 (2026-12-24): the first release, 0.1.0, has macOS, Windows and Linux files, and the user asked the advisor to make it: "i tested it's working. now make release and there should be windows and linux app also there". That closes the full test. New part 10 gets Windows and Linux to build and pass first; both are published as a preview, because nobody has tried them by hand. The Release workflow builds the arm64 Mac app on Intel, as CI does (D67). The advisor starts the Release workflow with `minor` once part 10 is merged and `main` is green.
 
 ## Handoff
 
@@ -344,7 +347,7 @@ Advisor (2026-12-19, written before compacting the advisor session):
 - In progress: part 9 (issue #9), branch `part-9`. Its full test is paused at step 1 until parts 7j to 7m are done; it starts again from step 1 on the final build.
 - Done: part 7i (issue #20), on `part-9` at `006e3e5`, CI green, not merged.
 - Merged: all feature parts (7i to 7m) and part 9's docs, squashed from `part-9` at `1762c3a` into one commit on 2026-12-24. Run 51421409543 was fully green there: 501 tests, clippy and both Mac builds, the arm64 one built on an Intel Mac (D67, D68).
-- Next: the part 9 session runs the full test (12 steps, `Part 9:` block) with the user, on the user's word. Fixes go through `part-9` again. Then the user starts the first release; before it, the user decides whether the Release workflow also builds arm64 on Intel (D67), which works in CI.
+- Next: part 10 (issue #10) in worktree `worktrees/part-10`, branch `part-10` from `main`, started 2026-12-24. Then the advisor merges it, checks `main`, and starts the Release workflow with `minor` (D70).
 - Standing user instructions: the user clicks through hands-on checks, guided one step at a time, and the session checks the saved files (D45); merge finished parts after their checks and CI; push `main` after merges; archive a part's session after its merge only when the user says so; remove merged worktrees; no local Rust builds (CI builds, `gh workflow run CI --ref <branch>` when GitHub has no Apple Silicon runner, never delete or force-push branches); scan for the private names in `private.local.md` before every push.
 
 Part 9: (2026-12-23, not done: steps 1 to 4 done; the full test is paused at its step 1)
