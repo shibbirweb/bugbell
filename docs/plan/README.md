@@ -394,13 +394,28 @@ Part 9: (2026-12-23, not done: steps 1 to 4 done; the full test is paused at its
 - Files: `.github/workflows/{ci,release}.yml`, `README.md`, `AGENTS.md`, `THIRD_PARTY_NOTICES.md`, `website/src/` (five files). Plan: `README.md`, `facts.md`, `checks.md`, uncommitted for the advisor. No local Rust build.
 - Open questions: should the arm64 build also move to the Intel runner (cross-compiled)? A release otherwise waits for the same scarce arm64 runner, which was lost three times on this day (`main` once, `part-9` twice). Asked, not answered yet.
 
-Part 7k: (2026-12-23, not done: steps 1 to 11 written, step 12 waits for CI)
-- State: uncommitted in `worktrees/part-7k`, on `35da20f`, never compiled yet. Commit message: `feat:[#22] show everything Sentry has about an issue in a Details tab`. The branch needs part 7j's fix for `to_zoned` in `src/actions/describe_issue.rs` to compile.
+Part 7k: (2026-12-24, not done: only step 12 is open, it waits for both Mac builds at the head commit)
+- Done: steps 1 to 11. Branch `part-9`, commits `e94096d`, `e1081a8` and `3a8dfe9`, pushed by the advisor (D65), not merged. CI run 51399554200 at `3a8dfe9`: fmt, clippy, 408 tests and the window images are green; its x86_64 build stopped because the runner could not reach crates.io, before it compiled anything. Both Mac builds were green at `4d6e010`.
+- Look: Details checked on a sample of the images of runs 51394491501 and 51399554200, light and dark, top, stack trace, request, activity, failed parts and the smallest window size. The first images led to three changes: a shorter overview with the bars of the tags folded, details lined up under what they belong to, and grouped numbers on the charts.
+- Not seen as an image, only tested or not at all: Show all, evidence of issues that are not errors, threads, the unfolded tag bars in their new place, tooltips, and selecting text with the mouse.
 - How it works: `src/actions/load_issue_details.rs` says what to ask and takes the answers, `src/services/sentry_details.rs` sends the requests, `sentry_details_json.rs` reads them, `src/actions/detail_rows.rs` turns what is loaded into small rows, and `src/ui/windows/issue_details.rs` draws only the rows in view. In `issues.rs` only the tabs are new. The requests: the issue, its latest event, the tags and the attachments at once; the feedback when the issue says there may be some; the suspect commits once, after the first event.
 - Private by build: the details have their own types and their own trait (`DetailsSource`), held by `UiContext` only, so neither the prompts nor the MCP server can reach them. Only the issue on screen is held.
-- What Sentry's page shows and Bugbell does not: the replay and attachments themselves (names only), the trace and span view, profiles, logs, similar and merged issues, the grouping details, Seer's analysis, ownership rules, linked tickets beyond their names, activity older than the last 100 entries, more than the top 10 values of a tag, and only the first page of attachments and feedback. Nothing can be changed (D2, D61).
-- Facts F7k01 to F7k04. New checks are under step 7 of the list in `Part 9:`.
-- Left: CI, the look at the window images, one new README picture from them, sizes.
+- What Sentry's page shows and Bugbell does not: the replay and attachments themselves (names only), the trace and span view, profiles, logs, similar and merged issues, the grouping beyond its raw values, Seer's analysis, ownership rules, linked tickets beyond their names, activity older than the last 100 entries, more than the top 10 values of a tag, and only the first page of attachments and feedback. Nothing can be changed (D2, D61).
+- Facts F7k01 to F7k06. New checks are under step 7 of the list in `Part 9:`.
+- Left: green CI with both Mac builds at the commit that holds the README picture; then tick Status.
+
+Part 7j: (2026-12-24, not done: steps 1 to 13 done, step 14 waits for both Mac builds)
+- Done: steps 1 to 13. Branch `part-9`, commits `35da20f`, `6cbe31d`, `4d6e010` and `0f619fd`, with part 7k's commits between and after them, pushed by the advisor (D65), not merged. CI run 51399554200 at `3a8dfe9`: fmt, clippy, all tests and the window images are green. Its x86_64 build failed because the runner could not reach crates.io, not because of the code.
+- Look: checked on a sample of the images of runs 51394491501 and 51399554200, light and dark, also at the smallest window size. Priority, Refresh with its time and Open replay fit.
+- Not seen as an image, only tested: the texts for a loading or failed event, a failed refresh, "No replay for the latest event." and the news line after a refresh.
+- How it works: `src/models/event.rs` is the event, `src/services/sentry_event.rs` reads it, `src/actions/describe_event.rs` turns it into the ten placeholders, `src/actions/quote_sentry_data.rs` makes the marked blocks, cuts query strings and shortens blocks for the Claude Desktop link, and `src/actions/load_latest_event.rs` remembers what an open window has loaded. The event is never saved.
+- Privacy: for the prompt event, local variables, the user block, headers, cookies, the request body and its query are not read from the answer at all. Tags about the user and query strings in messages, tags and file names are left out when the prompt is filled. An error message can still hold personal data the app wrote into it; the README says so.
+- Added beyond the part file, accepted by the advisor: the Sentry status Archived (Sentry's API says `ignored`), an error that names the issue a merged one went into, `{note}` inside a value becomes `{ note }`, and CI runs every test file and renders the images even when a test fails.
+- Refresh saves the new assignee of one of the user's own issues in `state.json`, also when that is someone else now; the next check removes the issue. The README says so.
+- An event that is not loaded gives "(stack trace not loaded from Sentry)", also when Claude is started while it still loads. An event without the data gives "(no stack trace in Sentry)".
+- The website lists no variables, so it did not change.
+- Facts F7j01 to F7j03. The new hands-on checks are under step 7 of the list in `Part 9:`; the replay link (F7j02) and the values of a real event are proven only there.
+- Left: both Mac builds green, then the size as a fact and the tick in Status.
 
 Part 7i: (2026-12-23, done; no hands-on check, D52)
 - Done: steps 1 to 10. Branch `part-9`, head `006e3e5`, three commits on `b7b56e4` (`f2f4173` pushed from the part session with the user's approval, `0e5a93e` and `006e3e5` by the advisor, D65), not merged. CI run 51361780070 is green at the head: fmt, clippy, 327 tests, the window images, and both Mac builds (F7i05).
