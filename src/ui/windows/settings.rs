@@ -70,7 +70,7 @@ enum Tone {
 pub fn open(cx: &mut App) {
     show(
         WindowKind::Settings,
-        size(px(940.), px(660.)),
+        size(px(940.), px(690.)),
         size(px(860.), px(560.)),
         cx,
         |window, cx| cx.new(|cx| SettingsWindow::new(window, cx)),
