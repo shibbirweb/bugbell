@@ -319,6 +319,7 @@ Parallel runs (D21, D27): parts 3 and 4 may run at the same time after part 2, a
 - D60 (2026-12-23): the Issue window also filters by project, in every view and together with the assignee filter; built in part 7i, which was already running. Reason: the user asked for it.
 - D61 (2026-12-23): the Issue window gets a Details tab with what Sentry's own issue page shows: errors, breadcrumbs, request, user, tags, events over time, activity and comments. Read-only, in memory only. Reason: the user wants every detail of an issue, "so that no need to visit the sentry site". Session replays still open in the browser (D59), and Bugbell still changes nothing in Sentry.
 - D62 (2026-12-23): the Issue window gets filters for every issue field that Sentry can search, with a search box and a sort order. Filters only change what the window lists, never the notifications or the count. Reason: the user asked for a "filter for every values where possible"; the search box and the sort order were the advisor's addition.
+- D63 (2026-12-23): the first release comes after all parts (7i, 7j, 7k, 7l), with the one full test just before it. Reason: the user's choice, "After all parts", over releasing after 7j. The advisor starts each next part when the one before it is done and its CI is green.
 
 ## Handoff
 
