@@ -1,12 +1,14 @@
 use std::sync::Arc;
 
+use async_channel::Sender;
+use gpui_kit::App;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
 use crate::actions::watch_status::WatchStatus;
 use crate::jobs::check_assignments::PollCommand;
-use crate::ui::handlers;
-use crate::ui::with_context;
+use crate::ui::windows::{self, WindowKind};
+use crate::ui::{UiContext, UiEvent};
 
 const MENU_STATUS: &str = "status";
 const MENU_REVIEW: &str = "review";
@@ -73,26 +75,23 @@ impl Tray {
     }
 }
 
-/// Menu events arrive on whatever thread the menu library uses; each one hops to the Slint UI thread.
-pub fn forward_menu_events() {
-    MenuEvent::set_event_handler(Some(Arc::new(|event: MenuEvent| {
-        let menu_id = event.id.0.clone();
-        let _ = slint::invoke_from_event_loop(move || handle_menu(&menu_id));
+/// Menu events arrive on whatever thread the menu library uses; each one is sent to the UI thread.
+pub fn forward_menu_events(event_sender: Sender<UiEvent>) {
+    MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {
+        let _ = event_sender.try_send(UiEvent::MenuClicked(event.id.0));
     })));
 }
 
-fn handle_menu(menu_id: &str) {
-    with_context(|context| match menu_id {
-        MENU_REVIEW => handlers::issues::open(context),
-        MENU_CHECK_NOW => context.send_poll_command(PollCommand::CheckNow),
-        MENU_PAUSE => context.toggle_pause(),
-        MENU_SETTINGS => handlers::settings::open(context),
-        MENU_TEMPLATES => handlers::templates::open(context),
-        MENU_QUIT => {
-            let _ = slint::quit_event_loop();
-        }
+pub fn handle_menu(menu_id: &str, cx: &mut App) {
+    match menu_id {
+        MENU_REVIEW => windows::coming_next::open(WindowKind::Issues, cx),
+        MENU_CHECK_NOW => cx.global::<UiContext>().send_poll_command(PollCommand::CheckNow),
+        MENU_PAUSE => cx.global_mut::<UiContext>().toggle_pause(),
+        MENU_SETTINGS => windows::settings::open(cx),
+        MENU_TEMPLATES => windows::coming_next::open(WindowKind::Templates, cx),
+        MENU_QUIT => cx.quit(),
         _ => {}
-    });
+    }
 }
 
 /// The bell-shaped ladybug, 36 px so it is sharp on Retina menu bars.

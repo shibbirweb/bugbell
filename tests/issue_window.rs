@@ -3,18 +3,15 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::mpsc;
 
-use app::actions::watch_status::WatchStatus;
 use app::config::paths::AppPaths;
 use app::config::settings::Settings;
 use app::models::issue::{AppState, IssueStatus};
 use app::services::watcher::{Watcher, WatcherServices};
 use app::testing::{
-    FakeDesktopLauncher, FakeIssueSource, FakeLauncher, FakeLoginItem, FakeNotifier, FakeSecretStore, TempDir,
-    sample_record,
+    FakeDesktopLauncher, FakeIssueSource, FakeLauncher, FakeNotifier, FakeSecretStore, TempDir, sample_record,
 };
-use app::ui::{IssueWindow, SettingsWindow, TemplatesWindow, UiContext, handlers, install, with_context};
+use app::ui::slint_windows::{IssueWindow, SlintContext, TemplatesWindow, install, issues, with_context};
 use slint::Model;
 
 /// Runs the real Issue window handlers over a `state.json` with 25 pending issues. One test for the whole window:
@@ -29,7 +26,7 @@ fn the_issue_window_lists_one_load_at_a_time() {
     install(context.clone());
     let window = &context.issue_window;
 
-    with_context(handlers::issues::open);
+    with_context(issues::open);
     assert_eq!(window.get_issues().row_count(), 10);
     assert_eq!(window.get_show_more_text(), "Show more (15 left)");
     assert_eq!(window.get_selected_issue(), 0);
@@ -61,7 +58,7 @@ fn the_issue_window_lists_one_load_at_a_time() {
         issues_per_load: 5,
         ..Settings::default()
     });
-    with_context(handlers::issues::open);
+    with_context(issues::open);
     assert!(!window.get_show_all());
     assert_eq!(window.get_issues().row_count(), 5);
     assert_eq!(window.get_show_more_text(), "Show more (19 left)");
@@ -83,7 +80,7 @@ fn save_pending_issues(data_dir: &Path, issue_count: i64) {
     .unwrap();
 }
 
-fn ui_context(config_dir: &Path, data_dir: &Path) -> Rc<UiContext> {
+fn ui_context(config_dir: &Path, data_dir: &Path) -> Rc<SlintContext> {
     let services = WatcherServices {
         issue_source: Arc::new(FakeIssueSource::default()),
         secret_store: Arc::new(FakeSecretStore::default()),
@@ -91,21 +88,14 @@ fn ui_context(config_dir: &Path, data_dir: &Path) -> Rc<UiContext> {
         launcher: Arc::new(FakeLauncher::default()),
         desktop_launcher: Arc::new(FakeDesktopLauncher::default()),
     };
-    let (poll_commands, _poll_receiver) = mpsc::channel();
-    Rc::new(UiContext {
+    Rc::new(SlintContext {
         paths: AppPaths {
             config_dir: config_dir.to_path_buf(),
             data_dir: data_dir.to_path_buf(),
         },
-        services: services.clone(),
-        login_item: Arc::new(FakeLoginItem::default()),
         watcher: RefCell::new(Watcher::new(data_dir.to_path_buf(), Settings::default(), services)),
-        poll_commands,
-        settings_window: SettingsWindow::new().unwrap(),
         issue_window: IssueWindow::new().unwrap(),
         templates_window: TemplatesWindow::new().unwrap(),
-        tray: RefCell::new(None),
-        watch_status: RefCell::new(WatchStatus::default()),
         listed_issues: RefCell::new(Vec::new()),
         shown_limit: Cell::new(0),
     })

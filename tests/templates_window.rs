@@ -2,18 +2,14 @@ use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::mpsc;
 
-use app::actions::watch_status::WatchStatus;
 use app::config::paths::AppPaths;
 use app::config::settings::Settings;
 use app::config::templates::{PromptTemplate, Templates};
 use app::services::watcher::{Watcher, WatcherServices};
 use app::support::action::Action;
-use app::testing::{
-    FakeDesktopLauncher, FakeIssueSource, FakeLauncher, FakeLoginItem, FakeNotifier, FakeSecretStore, TempDir,
-};
-use app::ui::{IssueWindow, SettingsWindow, TemplatesWindow, UiContext, handlers, install, with_context};
+use app::testing::{FakeDesktopLauncher, FakeIssueSource, FakeLauncher, FakeNotifier, FakeSecretStore, TempDir};
+use app::ui::slint_windows::{IssueWindow, SlintContext, TemplatesWindow, install, templates, with_context};
 use slint::Model;
 
 /// The window's callbacks are what its buttons, fields and rows call, so this runs the real handlers and the real
@@ -25,7 +21,7 @@ fn the_templates_window_saves_what_the_user_typed() {
     let config_dir = temp.path().join("config");
     let context = ui_context(&config_dir, temp.path().join("data"));
     install(context.clone());
-    with_context(handlers::templates::open);
+    with_context(templates::open);
     let window = &context.templates_window;
 
     assert_eq!(window.get_variables().row_count(), 14);
@@ -84,7 +80,7 @@ fn the_templates_window_saves_what_the_user_typed() {
     assert_eq!(Templates::load(&config_dir).unwrap(), Templates::default());
 }
 
-fn ui_context(config_dir: &Path, data_dir: PathBuf) -> Rc<UiContext> {
+fn ui_context(config_dir: &Path, data_dir: PathBuf) -> Rc<SlintContext> {
     let services = WatcherServices {
         issue_source: Arc::new(FakeIssueSource::default()),
         secret_store: Arc::new(FakeSecretStore::default()),
@@ -92,21 +88,14 @@ fn ui_context(config_dir: &Path, data_dir: PathBuf) -> Rc<UiContext> {
         launcher: Arc::new(FakeLauncher::default()),
         desktop_launcher: Arc::new(FakeDesktopLauncher::default()),
     };
-    let (poll_commands, _poll_receiver) = mpsc::channel();
-    Rc::new(UiContext {
+    Rc::new(SlintContext {
         paths: AppPaths {
             config_dir: config_dir.to_path_buf(),
             data_dir: data_dir.clone(),
         },
-        services: services.clone(),
-        login_item: Arc::new(FakeLoginItem::default()),
         watcher: RefCell::new(Watcher::new(data_dir, Settings::default(), services)),
-        poll_commands,
-        settings_window: SettingsWindow::new().unwrap(),
         issue_window: IssueWindow::new().unwrap(),
         templates_window: TemplatesWindow::new().unwrap(),
-        tray: RefCell::new(None),
-        watch_status: RefCell::new(WatchStatus::default()),
         listed_issues: RefCell::new(Vec::new()),
         shown_limit: Cell::new(0),
     })

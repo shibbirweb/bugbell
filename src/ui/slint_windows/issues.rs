@@ -4,13 +4,14 @@ use crate::actions::build_prompt::append_note;
 use crate::actions::page_issue_list::{issue_page, next_shown_limit, show_more_text};
 use crate::actions::take_issue_action::find_repo_path;
 use crate::config::settings::OpenClaudeIn;
-use crate::models::issue::{IssueRecord, IssueStatus};
+use crate::models::issue::IssueRecord;
 use crate::services::opener::open_link;
 use crate::support::action::Action;
 use crate::support::errors::AppError;
-use crate::ui::{UiContext, unix_now, with_context};
+use crate::ui::slint_windows::{SlintContext, with_context};
+use crate::ui::unix_now;
 
-pub fn wire(context: &UiContext) {
+pub fn wire(context: &SlintContext) {
     let window = &context.issue_window;
     window.on_view_changed(|| {
         with_context(|context| {
@@ -31,7 +32,7 @@ pub fn wire(context: &UiContext) {
 }
 
 /// Opens on the New view, with the button for the Open Claude in setting as the primary one.
-pub fn open(context: &UiContext) {
+pub fn open(context: &SlintContext) {
     let window = &context.issue_window;
     let open_claude_in = context.watcher.borrow().settings().open_claude_in;
     window.set_prefers_claude_desktop(open_claude_in == OpenClaudeIn::ClaudeDesktop);
@@ -46,13 +47,13 @@ pub fn open(context: &UiContext) {
 }
 
 /// After the templates were saved: the Action list shows their names again, and the prompt follows the chosen one.
-pub fn templates_changed(context: &UiContext) {
+pub fn templates_changed(context: &SlintContext) {
     show_template_names(context);
     refresh_prompt(context);
 }
 
 /// Adds the next load of issues under the ones listed, keeping the selected issue.
-fn show_more(context: &UiContext) {
+fn show_more(context: &SlintContext) {
     let selected_issue_id =
         listed_issue(context, context.issue_window.get_selected_issue()).map(|(issue_id, _)| issue_id);
     let issues_per_load = context.watcher.borrow().settings().issues_per_load;
@@ -66,7 +67,7 @@ fn show_more(context: &UiContext) {
 
 /// Lists the issues of the current view again (New: the pending ones, All assigned: every assigned one), up to the
 /// shown limit, and selects `keep_issue_id` when it is still listed, otherwise the first issue.
-fn reload(context: &UiContext, keep_issue_id: Option<&str>) {
+fn reload(context: &SlintContext, keep_issue_id: Option<&str>) {
     let window = &context.issue_window;
     let is_showing_all = window.get_show_all();
     let listed_result = if is_showing_all {
@@ -81,10 +82,6 @@ fn reload(context: &UiContext, keep_issue_id: Option<&str>) {
             Vec::new()
         }
     };
-    let pending_count = listed_issues
-        .iter()
-        .filter(|(_, record)| record.status == IssueStatus::Pending)
-        .count();
     let page = issue_page(listed_issues.len(), context.shown_limit.get());
     listed_issues.truncate(page.shown_count);
     let rows: Vec<StandardListViewItem> = listed_issues
@@ -104,20 +101,19 @@ fn reload(context: &UiContext, keep_issue_id: Option<&str>) {
     *context.listed_issues.borrow_mut() = listed_issues;
     window.set_issues(ModelRc::new(VecModel::from(rows)));
     window.set_show_more_text(show_more_text(page).into());
-    context.set_pending_count(pending_count);
     window.set_selected_issue(selected_index);
     show_issue(context, selected_index);
 }
 
 /// Opening the window or switching the view lists one load again, as many as the Issues per load setting.
-fn reset_shown_limit(context: &UiContext) {
+fn reset_shown_limit(context: &SlintContext) {
     let issues_per_load = context.watcher.borrow().settings().issues_per_load;
     context
         .shown_limit
         .set(usize::try_from(issues_per_load).unwrap_or(usize::MAX));
 }
 
-fn show_issue(context: &UiContext, issue_index: i32) {
+fn show_issue(context: &SlintContext, issue_index: i32) {
     let window = &context.issue_window;
     window.set_note_text(SharedString::new());
     let Some((_, record)) = listed_issue(context, issue_index) else {
@@ -143,7 +139,7 @@ fn show_issue(context: &UiContext, issue_index: i32) {
 }
 
 /// The Action list: every prompt template, built-ins first, then the user's own. The choice is kept while it exists.
-fn show_template_names(context: &UiContext) {
+fn show_template_names(context: &SlintContext) {
     let window = &context.issue_window;
     let template_names: Vec<SharedString> = context
         .watcher
@@ -161,7 +157,7 @@ fn show_template_names(context: &UiContext) {
 }
 
 /// Replaces the prompt with the one the chosen template gives; edits made for another template are dropped.
-fn refresh_prompt(context: &UiContext) {
+fn refresh_prompt(context: &SlintContext) {
     let window = &context.issue_window;
     let Some((issue_id, _)) = listed_issue(context, window.get_selected_issue()) else {
         return;
@@ -180,7 +176,7 @@ fn refresh_prompt(context: &UiContext) {
 }
 
 /// Opens Claude Code with the prompt as shown (edited or not) for the chosen template.
-fn launch(context: &UiContext, open_claude_in: OpenClaudeIn) {
+fn launch(context: &SlintContext, open_claude_in: OpenClaudeIn) {
     let window = &context.issue_window;
     let Some((issue_id, record)) = listed_issue(context, window.get_selected_issue()) else {
         return;
@@ -202,7 +198,7 @@ fn launch(context: &UiContext, open_claude_in: OpenClaudeIn) {
 }
 
 /// Later or Ignore.
-fn change_status(context: &UiContext, action: Action) {
+fn change_status(context: &SlintContext, action: Action) {
     let window = &context.issue_window;
     let Some((issue_id, record)) = listed_issue(context, window.get_selected_issue()) else {
         return;
@@ -216,7 +212,7 @@ fn change_status(context: &UiContext, action: Action) {
 }
 
 fn finish(
-    context: &UiContext,
+    context: &SlintContext,
     result: Result<(), AppError>,
     action: Action,
     open_claude_in: OpenClaudeIn,
@@ -233,7 +229,7 @@ fn finish(
     }
 }
 
-fn copy_prompt(context: &UiContext) {
+fn copy_prompt(context: &SlintContext) {
     let window = &context.issue_window;
     let note_text = window.get_note_text().to_string();
     let prompt = append_note(&window.get_prompt_text(), typed_note(&note_text));
@@ -244,7 +240,7 @@ fn copy_prompt(context: &UiContext) {
     }
 }
 
-fn open_in_sentry(context: &UiContext) {
+fn open_in_sentry(context: &SlintContext) {
     let window = &context.issue_window;
     let Some((_, record)) = listed_issue(context, window.get_selected_issue()) else {
         return;
@@ -254,12 +250,12 @@ fn open_in_sentry(context: &UiContext) {
     }
 }
 
-fn listed_issue(context: &UiContext, issue_index: i32) -> Option<(String, IssueRecord)> {
+fn listed_issue(context: &SlintContext, issue_index: i32) -> Option<(String, IssueRecord)> {
     let issue_position = usize::try_from(issue_index).ok()?;
     context.listed_issues.borrow().get(issue_position).cloned()
 }
 
-fn selected_template_id(context: &UiContext) -> Option<String> {
+fn selected_template_id(context: &SlintContext) -> Option<String> {
     let template_position = usize::try_from(context.issue_window.get_selected_action()).unwrap_or(0);
     let watcher = context.watcher.borrow();
     let templates = &watcher.templates().templates;
@@ -273,7 +269,7 @@ fn typed_note(note_text: &str) -> Option<&str> {
     Some(note_text.trim()).filter(|note| !note.is_empty())
 }
 
-fn done_message(context: &UiContext, action: Action, open_claude_in: OpenClaudeIn, record: &IssueRecord) -> String {
+fn done_message(context: &SlintContext, action: Action, open_claude_in: OpenClaudeIn, record: &IssueRecord) -> String {
     match (action, open_claude_in) {
         (Action::Later, _) => format!(
             "{} snoozed for {} minutes.",

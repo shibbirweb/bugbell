@@ -9,7 +9,20 @@ description = "Menu bar app that watches Sentry issues assigned to you and opens
 name = "app"
 path = "src/lib.rs"
 
+# Renders the windows to PNG files with the real text system. Not part of `cargo test`: it needs the main thread and a GPU.
+# Run it with `cargo test --test window_images`.
+[[test]]
+name = "window_images"
+path = "tests/window_images.rs"
+test = false
+harness = false
+
 [dependencies]
+# GPUI with its ready-made styled components. Pinned: GPUI has no stable API yet.
+gpui-kit = "=1.1.0"
+# Brings menu clicks and poll results from their threads to the UI thread.
+async-channel = "2.5.0"
+# Only the Issue and Templates windows still use Slint, and only in tests, until they are rebuilt on GPUI.
 # Winit backend with the software renderer only: no Qt, no OpenGL (femtovg), no accessibility.
 # `compat-1-2` is required by the crate (it fails to compile without a compat feature).
 # Slint's own `system-tray` feature is Linux-only (ksni), so the tray comes from `tray-icon`.
@@ -44,6 +57,7 @@ slint-build = "1.19.1"
 [dev-dependencies]
 # Drives the real windows in tests without a screen.
 i-slint-backend-testing = "1.19.1"
+gpui-kit = { version = "=1.1.0", features = ["test-support"] }
 
 [profile.dev]
 debug = "line-tables-only"

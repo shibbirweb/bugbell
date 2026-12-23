@@ -3,10 +3,9 @@ use slint::{ComponentHandle, ModelRc, SharedString, StandardListViewItem, VecMod
 use crate::actions::template_form::{placeholder_warning, preview_template, variable_rows};
 use crate::config::templates::{PromptTemplate, Templates};
 use crate::support::errors::AppError;
-use crate::ui::handlers;
-use crate::ui::{UiContext, VariableRow, with_context};
+use crate::ui::slint_windows::{SlintContext, VariableRow, issues, with_context};
 
-pub fn wire(context: &UiContext) {
+pub fn wire(context: &SlintContext) {
     let window = &context.templates_window;
     let rows: Vec<VariableRow> = variable_rows()
         .into_iter()
@@ -33,14 +32,14 @@ pub fn wire(context: &UiContext) {
 
 /// Reads `templates.json` again, so edits made elsewhere show up. An invalid file is reported and nothing can be
 /// changed, so it is never overwritten.
-pub fn open(context: &UiContext) {
+pub fn open(context: &SlintContext) {
     let window = &context.templates_window;
     window.set_status_text(SharedString::new());
     match Templates::load(&context.paths.config_dir) {
         Ok(templates) => {
             window.set_can_edit(true);
             context.watcher.borrow_mut().update_templates(templates);
-            handlers::issues::templates_changed(context);
+            issues::templates_changed(context);
         }
         Err(error) => {
             window.set_can_edit(false);
@@ -54,7 +53,7 @@ pub fn open(context: &UiContext) {
 }
 
 /// Lists the templates and selects `keep_template_id` when it is still there, otherwise the first one.
-fn list_templates(context: &UiContext, keep_template_id: Option<&str>) {
+fn list_templates(context: &SlintContext, keep_template_id: Option<&str>) {
     let window = &context.templates_window;
     let templates = context.watcher.borrow().templates().clone();
     let rows: Vec<StandardListViewItem> = templates
@@ -78,7 +77,7 @@ fn list_templates(context: &UiContext, keep_template_id: Option<&str>) {
 
 /// Fills the form from the saved template and remembers its id, so Save, Reset and Delete act on the template the
 /// form shows. Unsaved edits to the one shown before are dropped.
-fn show_template(context: &UiContext, template_index: i32) {
+fn show_template(context: &SlintContext, template_index: i32) {
     let window = &context.templates_window;
     let Some(template) = listed_template(context, template_index) else {
         window.set_shown_template_id(SharedString::new());
@@ -98,20 +97,20 @@ fn show_template(context: &UiContext, template_index: i32) {
     refresh_preview(context);
 }
 
-fn refresh_preview(context: &UiContext) {
+fn refresh_preview(context: &SlintContext) {
     let window = &context.templates_window;
     let body = window.get_body_text();
     window.set_preview_text(preview_template(&body, window.get_include_safety_check()).into());
     window.set_warning_text(placeholder_warning(&body).into());
 }
 
-fn add_template(context: &UiContext) {
+fn add_template(context: &SlintContext) {
     change_templates(context, "Template added: write its text, then Save.", |templates| {
         Ok(templates.add("New template"))
     });
 }
 
-fn save(context: &UiContext) {
+fn save(context: &SlintContext) {
     let window = &context.templates_window;
     let Some(template) = shown_template(context) else {
         window.set_status_text("Pick a template in the list first.".into());
@@ -126,7 +125,7 @@ fn save(context: &UiContext) {
     });
 }
 
-fn reset_to_default(context: &UiContext) {
+fn reset_to_default(context: &SlintContext) {
     let window = &context.templates_window;
     let Some(template) = shown_template(context) else {
         window.set_status_text("Pick a template in the list first.".into());
@@ -138,7 +137,7 @@ fn reset_to_default(context: &UiContext) {
     });
 }
 
-fn delete_template(context: &UiContext) {
+fn delete_template(context: &SlintContext) {
     let window = &context.templates_window;
     let Some(template) = shown_template(context) else {
         window.set_status_text("Pick a template in the list first.".into());
@@ -153,7 +152,7 @@ fn delete_template(context: &UiContext) {
 /// Loads `templates.json`, applies `change`, saves it and hands the result to the Watcher and the Issue window.
 /// `change` returns the id of the template to select afterwards. On any error nothing is saved.
 fn change_templates(
-    context: &UiContext,
+    context: &SlintContext,
     done_text: &str,
     change: impl FnOnce(&mut Templates) -> Result<String, AppError>,
 ) {
@@ -167,7 +166,7 @@ fn change_templates(
         Ok((templates, selected_template_id)) => {
             context.watcher.borrow_mut().update_templates(templates);
             list_templates(context, Some(selected_template_id.as_str()));
-            handlers::issues::templates_changed(context);
+            issues::templates_changed(context);
             window.set_status_text(done_text.into());
         }
         Err(error) => window.set_status_text(error.to_string().into()),
@@ -175,7 +174,7 @@ fn change_templates(
 }
 
 /// Puts one placeholder on the clipboard, ready to paste into the prompt text.
-fn copy_variable(context: &UiContext, row_index: i32) {
+fn copy_variable(context: &SlintContext, row_index: i32) {
     let window = &context.templates_window;
     let Some(row) = usize::try_from(row_index)
         .ok()
@@ -191,7 +190,7 @@ fn copy_variable(context: &UiContext, row_index: i32) {
 }
 
 /// The template whose text the form shows, found by id, whatever row the list has selected.
-fn shown_template(context: &UiContext) -> Option<PromptTemplate> {
+fn shown_template(context: &SlintContext) -> Option<PromptTemplate> {
     let shown_template_id = context.templates_window.get_shown_template_id();
     context
         .watcher
@@ -202,7 +201,7 @@ fn shown_template(context: &UiContext) -> Option<PromptTemplate> {
         .cloned()
 }
 
-fn listed_template(context: &UiContext, template_index: i32) -> Option<PromptTemplate> {
+fn listed_template(context: &SlintContext, template_index: i32) -> Option<PromptTemplate> {
     let template_position = usize::try_from(template_index).ok()?;
     context
         .watcher
