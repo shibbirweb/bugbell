@@ -3,7 +3,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::select::{Select, SelectEvent, SelectItem, SelectState};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, IndexPath, Sizable as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IconName, IndexPath, Selectable as _, Sizable as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -796,8 +796,11 @@ fn pill(pill_id: String, group: &str, label: &str, is_chosen: bool, cx: &App) ->
         .label(clean_line(label, 44))
         .accessibility_label(format!("{group}: {label}"))
         .aria_selected(is_chosen)
+        // Without it the pointer, which is still on a value just chosen, would paint it like the others.
+        .selected(is_chosen)
         .when(is_chosen, |button| {
             button
+                .text_color(cx.theme().foreground)
                 .icon(Icon::new(IconName::Check))
                 .bg(cx.theme().primary.opacity(chosen_opacity))
                 .border_color(cx.theme().primary)

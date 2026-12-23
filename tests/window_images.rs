@@ -142,7 +142,16 @@ fn main() {
             ("filters-small", &[make_small, open_everyone, open_filters]),
             (
                 "filters-more-small",
-                &[make_small, open_everyone, open_filters, open_more_filters],
+                &[
+                    make_small,
+                    open_everyone,
+                    open_filters,
+                    open_more_filters,
+                    filter_by_http_status,
+                    filter_by_category,
+                    filter_by_tag,
+                    scroll_filters_to_the_end,
+                ],
             ),
             (
                 "filters-chips-small",
@@ -151,6 +160,9 @@ fn main() {
                     open_everyone,
                     open_filters,
                     open_more_filters,
+                    filter_by_http_status,
+                    filter_by_category,
+                    filter_by_tag,
                     close_filters,
                 ],
             ),
@@ -220,23 +232,36 @@ fn open_filters(window: &mut Window, cx: &mut App) {
     window.click("pick-assignee-Me", cx);
 }
 
-/// Sets one filter of each kind under More, so the chips have to scroll.
+/// The steps under More set one filter each, as a user does, so the chips have to scroll.
 fn open_more_filters(window: &mut Window, cx: &mut App) {
-    let to_the_end = ScrollDelta::Pixels(point(px(0.), px(-20_000.)));
     window.click("pick-level-error", cx);
-    window.scroll("filter-rows", to_the_end, cx);
+    scroll_filters_to_the_end(window, cx);
     window.click("more-filters", cx);
-    window.scroll("filter-rows", to_the_end, cx);
+}
+
+fn filter_by_http_status(window: &mut Window, cx: &mut App) {
+    scroll_filters_to_the_end(window, cx);
     window.click("filter-http-status", cx);
     window.input("500", cx);
     window.press("enter", cx);
+}
+
+fn filter_by_category(window: &mut Window, cx: &mut App) {
+    scroll_filters_to_the_end(window, cx);
     window.click("pick-category-error", cx);
-    window.scroll("filter-rows", to_the_end, cx);
+}
+
+fn filter_by_tag(window: &mut Window, cx: &mut App) {
+    scroll_filters_to_the_end(window, cx);
     window.click("filter-tag-name", cx);
     window.input("server", cx);
     window.click("filter-tag-value", cx);
     window.input("web-8", cx);
     window.press("enter", cx);
+}
+
+fn scroll_filters_to_the_end(window: &mut Window, cx: &mut App) {
+    let to_the_end = ScrollDelta::Pixels(point(px(0.), px(-20_000.)));
     window.scroll("filter-rows", to_the_end, cx);
 }
 
