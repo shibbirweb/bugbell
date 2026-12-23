@@ -390,3 +390,24 @@ fn assert_no_token_is_exposed(window: &Window) {
         }
     }
 }
+
+#[gpui_kit::test]
+fn the_plus_and_minus_buttons_change_what_is_saved(cx: &mut TestAppContext) {
+    let test = SettingsTest::open(Settings::default(), FakeIssueSource::default(), cx);
+    test.act(cx, |window, cx| {
+        click_step_button("Increment", 2, window, cx);
+        click_step_button("Decrement", 0, window, cx);
+        window.click("save", cx);
+    });
+    assert!(!test.is_open(cx));
+    assert_eq!(test.saved_settings().issues_per_load, 11);
+    assert_eq!(test.saved_settings().poll_minutes, 4);
+    assert_eq!(test.saved_settings().snooze_minutes, 30);
+}
+
+/// The number fields come top to bottom: Check every, Later snoozes for, Issues per load.
+fn click_step_button(label: &str, field_position: usize, window: &mut Window, cx: &mut App) {
+    let position = window.find_all_by_label(label)[field_position].bounds().center();
+    window.pointer_down(position, MouseButton::Left, cx);
+    window.pointer_up(position, MouseButton::Left, cx);
+}
