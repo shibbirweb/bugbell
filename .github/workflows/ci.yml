@@ -34,9 +34,10 @@ jobs:
       - name: cargo clippy
         run: cargo clippy --all-targets -- -D warnings
 
-      # Mac runners are scarce, so one run shows every failed test, and the images too.
+      # Mac runners are scarce, so one run shows a lint error, every failed test and the images.
       - name: cargo test
         id: tests
+        if: ${{ !cancelled() }}
         run: cargo test --no-fail-fast
 
       - name: Render the windows to images
