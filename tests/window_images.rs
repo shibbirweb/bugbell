@@ -152,11 +152,7 @@ fn main() {
             Vec::new(),
             windows::templates::open,
             |window, cx| {
-                window.scroll(
-                    ("variable", 2_usize),
-                    ScrollDelta::Pixels(point(px(0.), px(-2_000.))),
-                    cx,
-                );
+                window.scroll(("variable", 2_usize), ScrollDelta::Pixels(point(px(0.), px(-920.))), cx);
             },
         );
         render(
