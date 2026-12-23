@@ -257,7 +257,7 @@ Parallel runs (D21, D27): parts 3 and 4 may run at the same time after part 2, a
 - [x] Part 8b README, license and diagram (2026-12-18, merged into `main`)
 - [x] Part 8c landing page (2026-12-18, merged into `main`)
 - [x] Part 9 docs and check (2026-12-24, merged into `main`; the user tested the app on their own instead of the 12 guided steps, D70)
-- [ ] Part 10 Windows and Linux, and the release setup
+- [x] Part 10 Windows and Linux, and the release setup (2026-12-24, merged into `main`)
 
 ## Decisions
 
@@ -349,7 +349,8 @@ Advisor (2026-12-19, written before compacting the advisor session):
 - In progress: part 9 (issue #9), branch `part-9`. Its full test is paused at step 1 until parts 7j to 7m are done; it starts again from step 1 on the final build.
 - Done: part 7i (issue #20), on `part-9` at `006e3e5`, CI green, not merged.
 - Merged: all feature parts (7i to 7m) and part 9's docs, squashed from `part-9` at `1762c3a` into one commit on 2026-12-24. Run 51421409543 was fully green there: 501 tests, clippy and both Mac builds, the arm64 one built on an Intel Mac (D67, D68).
-- Next: part 10 (issue #10) in worktree `worktrees/part-10`, branch `part-10` from `main`, started 2026-12-24. Then the advisor merges it, checks `main`, and starts the Release workflow with `minor` (D70).
+- Merged: part 10 (issue #10), squashed from `part-10` at `137d90e` on 2026-12-24. Run 51459792138 was green there on macOS, Windows and Linux.
+- Next: the Release workflow with `minor`, for 0.1.0 (D70, D72). First after the release: on Windows and Linux a second start should bring up the running copy instead of starting another.
 - Standing user instructions: the user clicks through hands-on checks, guided one step at a time, and the session checks the saved files (D45); merge finished parts after their checks and CI; push `main` after merges; archive a part's session after its merge only when the user says so; remove merged worktrees; no local Rust builds (CI builds, `gh workflow run CI --ref <branch>` when GitHub has no Apple Silicon runner, never delete or force-push branches); scan for the private names in `private.local.md` before every push.
 
 Part 9: (2026-12-23, not done: steps 1 to 4 done; the full test is paused at its step 1)

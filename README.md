@@ -253,28 +253,56 @@ uses the built-ins without changing the file.
 
 ## Install
 
-Download the zip for your Mac from the [latest GitHub release](https://github.com/shibbirweb/bugbell/releases/latest),
-unzip it and move `Bugbell.app` to `Applications`. Windows and Linux builds come later.
+Download the file for your computer from the
+[latest GitHub release](https://github.com/shibbirweb/bugbell/releases/latest).
 
-| Your Mac | File |
+| Your computer | File |
 |---|---|
-| Apple Silicon | `Bugbell-0.0.0-macos-arm64.zip` |
-| Intel | `Bugbell-0.0.0-macos-x86_64.zip` |
-| Either one (a larger download) | `Bugbell-0.0.0-macos-universal.zip` |
+| Mac with Apple Silicon | `Bugbell-0.0.0-macos-arm64.zip` |
+| Mac with Intel | `Bugbell-0.0.0-macos-x86_64.zip` |
+| Either Mac (a larger download) | `Bugbell-0.0.0-macos-universal.zip` |
+| Windows, 64-bit (preview) | `Bugbell-0.0.0-windows-x86_64.zip` |
+| Linux, 64-bit (preview) | `Bugbell-0.0.0-linux-x86_64.tar.gz` |
 
-Each zip has a `.sha256` file next to it. To check a download, run `shasum -a 256 -c <file>.zip.sha256` in the folder
-that holds both.
+**Windows and Linux are a preview.** They are built, tested and started automatically for every change, but nobody has
+used them by hand yet. Please [report](https://github.com/shibbirweb/bugbell/issues) what does not work. One thing is known: starting Bugbell a second
+time there runs a second copy, and both notify you. Quit one from its tray menu.
 
-**First open on macOS.** Bugbell is signed ad hoc, not notarized by Apple, so macOS blocks the first open. Open it once
-and click **Done** in the warning, then go to **System Settings > Privacy & Security**, click **Open Anyway** next to
-the Bugbell message and confirm with your password. macOS offers that button for about an hour after you tried to open
-the app. Or remove the quarantine flag in a terminal:
+Each file has a `.sha256` file next to it. To check a download, run `shasum -a 256 -c <file>.sha256` (on Linux
+`sha256sum -c <file>.sha256`) in the folder that holds both.
+
+### macOS
+
+Unzip the file and move `Bugbell.app` to `Applications`. Bugbell is signed ad hoc, not notarized by Apple, so macOS
+blocks the first open. Open it once and click **Done** in the warning, then go to **System Settings > Privacy &
+Security**, click **Open Anyway** next to the Bugbell message and confirm with your password. macOS offers that button
+for about an hour after you tried to open the app. Or remove the quarantine flag in a terminal:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/Bugbell.app
 ```
 
 Bugbell has no Dock icon; look for the bell in the menu bar.
+
+### Windows
+
+Unzip the file, put `Bugbell.exe` in a folder of its own and start it. It is not signed, so SmartScreen warns the first
+time: click **More info**, then **Run anyway**. Bugbell runs in the notification area of the taskbar; Windows may keep
+new icons behind the arrow there.
+
+The Sentry token goes to the Windows Credential Manager. Claude Code opens in PowerShell in your default terminal. When
+Claude Code is installed as a script instead of `claude.exe`, it gets the path of the prompt file to read instead of the
+prompt itself, because Windows could run parts of the text as commands.
+
+### Linux
+
+Unpack the file and follow `INSTALL.txt` in it. Bugbell needs a system as new as Ubuntu 22.04 or Debian 12, X11 or
+Wayland, a graphics driver with Vulkan or OpenGL, and a Secret Service such as GNOME Keyring or KWallet for the token.
+
+Its icon shows in the tray of KDE Plasma and of other desktops that support StatusNotifierItem. GNOME needs the
+[AppIndicator and KStatusNotifierItem Support](https://extensions.gnome.org/extension/615/appindicator-support/)
+extension, which Ubuntu has already. Without a tray Bugbell opens its Issue window at start and runs until you close it;
+minimize it to keep it checking.
 
 ### Build from source
 
@@ -356,6 +384,8 @@ state, settings and token. Add it to Claude Code once:
 claude mcp add --scope user bugbell -- /Applications/Bugbell.app/Contents/MacOS/bugbell mcp
 ```
 
+On Windows and Linux use the path of `Bugbell.exe` or `bugbell` instead.
+
 Then, in any Claude Code session, ask what is new. Claude can use these tools:
 
 | Tool | What it does |
@@ -432,23 +462,23 @@ Run the app from the bundle, not from `target/`: macOS shows notifications and t
 bundled app. Start at login uses the macOS Login Items service (macOS 13 or later) and appears under
 **System Settings > General > Login Items > Open at Login**.
 
-### Windows (not tested yet)
+### Building on Windows
 
 Install Rust with the MSVC toolchain and the Visual Studio Build Tools ("Desktop development with C++"), then run
 `cargo build --release` and start `target\release\bugbell.exe`. The HTTPS library builds `aws-lc-sys`, which may
-also need CMake and NASM on Windows.
+also need CMake and NASM. `scripts/package-windows.sh` packs the zip in Git Bash with 7-Zip.
 
-### Linux (not tested yet)
+### Building on Linux
 
-The tray icon needs GTK 3 and an AppIndicator library, and the token is kept by the Secret Service (for example GNOME
-Keyring) over D-Bus. On Debian or Ubuntu:
+On Debian or Ubuntu:
 
 ```bash
-sudo apt-get install -y pkg-config libgtk-3-dev libxdo-dev libayatana-appindicator3-dev libdbus-1-dev
+sudo apt-get install -y pkg-config libxkbcommon-dev libxkbcommon-x11-dev libfontconfig-dev libxcb1-dev
 cargo build --release
 ```
 
-Some desktops (GNOME among them) show tray icons only with an AppIndicator extension.
+`scripts/package-linux.sh target/release/bugbell` packs the archive. The program starts on systems with the same or a
+newer C library, so the release is built on Ubuntu 22.04.
 
 ## Releasing
 
@@ -459,11 +489,12 @@ Releases are made only by the Release workflow in GitHub Actions; nothing is rel
 2. Open the repository's **Actions** tab, choose **Release**, click **Run workflow** on `main` and pick `patch`,
    `minor` or `major`.
 3. The workflow does the rest: it bumps the version in `Cargo.toml`, turns the Unreleased section into the new
-   version's section, commits and tags `chore(release): vX.Y.Z`, builds the macOS zips (Apple Silicon, Intel and
-   universal, each with a SHA-256 file) and publishes the GitHub release with that CHANGELOG section as its notes.
+   version's section, commits and tags `chore(release): vX.Y.Z`, builds the files for macOS (Apple
+   Silicon, Intel and universal), Windows and Linux, each with a SHA-256 file, and publishes the GitHub release with that
+   CHANGELOG section as its notes when all of them are there.
 
 If a run fails after the tag was pushed, nothing is published yet. Choose **Re-run failed jobs** on that run (the usual
-cause is that GitHub had no Apple Silicon Mac free), or run the workflow again: it finishes the same version instead
+cause is that GitHub lost one of its machines), or run the workflow again: it finishes the same version instead
 of bumping again.
 
 ## License

@@ -10,4 +10,6 @@ pub mod sentry_details;
 pub mod sentry_details_json;
 pub mod sentry_event;
 pub mod terminal;
+#[cfg(target_os = "linux")]
+pub mod tray_host;
 pub mod watcher;

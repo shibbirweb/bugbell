@@ -113,38 +113,164 @@ jobs:
       - name: Print the Unreleased section
         run: bash .github/scripts/changelog-section.sh print Unreleased
 
-  # Off until the Linux rollout. To turn it on, uncomment this job. The system packages are the
-  # ones the tray (tray-icon, GTK and appindicator) and the keychain (secret service over D-Bus) need.
-  #
-  # test-linux:
-  #   name: test (Linux)
-  #   runs-on: ubuntu-latest
-  #   steps:
-  #     - uses: actions/checkout@v7
-  #
-  #     - name: Install system packages
-  #       run: |
-  #         sudo apt-get update
-  #         sudo apt-get install -y pkg-config libgtk-3-dev libxdo-dev libayatana-appindicator3-dev libdbus-1-dev
-  #
-  #     - uses: dtolnay/rust-toolchain@stable
-  #
-  #     - uses: Swatinem/rust-cache@v2
-  #
-  #     - name: cargo test
-  #       run: cargo test
+  linux:
+    name: clippy and test (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
 
-  # Off until the Windows rollout. To turn it on, uncomment this job.
-  #
-  # test-windows:
-  #   name: test (Windows)
-  #   runs-on: windows-latest
-  #   steps:
-  #     - uses: actions/checkout@v7
-  #
-  #     - uses: dtolnay/rust-toolchain@stable
-  #
-  #     - uses: Swatinem/rust-cache@v2
-  #
-  #     - name: cargo test
-  #       run: cargo test
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libxkbcommon-dev libxkbcommon-x11-dev libfontconfig-dev libxcb1-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: cargo clippy
+        run: cargo clippy --keep-going --all-targets -- -D warnings
+
+      - name: cargo test
+        if: ${{ !cancelled() }}
+        run: cargo test --no-fail-fast
+
+  linux-package:
+    name: build (Linux)
+    # The oldest Ubuntu GitHub has: a program built here also starts on systems with a newer C library, not the reverse.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libxkbcommon-dev libxkbcommon-x11-dev libfontconfig-dev libxcb1-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: cargo build --release
+        run: cargo build --release --locked
+
+      - name: Package
+        run: scripts/package-linux.sh target/release/bugbell
+
+      - name: Print the libraries it needs and the newest C library version
+        run: |
+          ldd target/release/bugbell
+          objdump -T target/release/bugbell | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
+
+      - name: Upload the package
+        uses: actions/upload-artifact@v7
+        with:
+          name: bugbell-linux-x86_64
+          path: release/
+          if-no-files-found: error
+          retention-days: 7
+
+  linux-smoke:
+    name: smoke test (${{ matrix.system }})
+    needs: linux-package
+    runs-on: ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        system:
+          - ubuntu-22.04
+          - ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # What a desktop has anyway, then for the test a display without a screen, a driver that draws without a GPU, a
+      # window manager, and what stands in for the tray.
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-x11-0 libfontconfig1
+          sudo apt-get install -y xvfb mesa-vulkan-drivers openbox dbus-x11 x11-utils imagemagick python3-dbus python3-gi
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: bugbell-linux-x86_64
+          path: release
+
+      - name: Smoke test
+        run: |
+          (cd release && sha256sum -c ./*.sha256)
+          mkdir -p smoke
+          tar -xzf release/*.tar.gz -C smoke --strip-components=1
+          .github/scripts/smoke-mcp.sh smoke/bugbell
+          .github/scripts/smoke-linux.sh smoke/bugbell smoke-pictures
+
+      - name: Upload the pictures of the smoke test
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: smoke-pictures-${{ matrix.system }}
+          path: smoke-pictures
+          retention-days: 7
+
+  windows:
+    name: test and build (Windows)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: cargo clippy
+        run: cargo clippy --keep-going --all-targets -- -D warnings
+
+      - name: cargo test
+        if: ${{ !cancelled() }}
+        run: cargo test --no-fail-fast
+
+      - name: cargo build --release
+        id: build
+        if: ${{ !cancelled() }}
+        run: cargo build --release --locked
+
+      - name: Package
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: scripts/package-windows.sh target/release/bugbell.exe
+
+      - name: Smoke test over pipes
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          7z x release/*.zip -osmoke
+          .github/scripts/smoke-mcp.sh smoke/Bugbell.exe
+
+      - name: Smoke test
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          .github/scripts/smoke-windows.ps1 smoke/Bugbell.exe $version smoke-pictures
+
+      - name: Upload the package
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: bugbell-windows-x86_64
+          path: release/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload the pictures of the smoke test
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: smoke-pictures-windows
+          path: smoke-pictures
+          retention-days: 7

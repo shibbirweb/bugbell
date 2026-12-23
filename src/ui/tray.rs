@@ -74,16 +74,39 @@ impl Tray {
         } else {
             self.pause_item.set_text("Pause");
         }
-        self.icon.set_title(watch_status.tray_title());
+        // Linux shows the title as the heading of the tooltip, not next to the icon.
+        if cfg!(target_os = "linux") {
+            self.icon.set_title(Some("Bugbell"));
+        } else {
+            self.icon.set_title(watch_status.tray_title());
+        }
         let _ = self.icon.set_tooltip(Some(watch_status.tooltip()));
     }
 }
 
 /// Menu events arrive on whatever thread the menu library uses; each one is sent to the UI thread.
 pub fn forward_menu_events(event_sender: Sender<UiEvent>) {
+    #[cfg(target_os = "linux")]
+    forward_icon_clicks(event_sender.clone());
     MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {
         let _ = event_sender.try_send(UiEvent::MenuClicked(event.id.0));
     })));
+}
+
+/// Some Linux desktops, KDE among them, open the menu only with the right button. A left click opens the Issue window.
+#[cfg(target_os = "linux")]
+fn forward_icon_clicks(event_sender: Sender<UiEvent>) {
+    use tray_icon::{MouseButton, TrayIconEvent};
+
+    TrayIconEvent::set_event_handler(Some(move |event: TrayIconEvent| {
+        if let TrayIconEvent::Click {
+            button: MouseButton::Left,
+            ..
+        } = event
+        {
+            let _ = event_sender.try_send(UiEvent::MenuClicked(MENU_REVIEW.to_string()));
+        }
+    }));
 }
 
 pub fn handle_menu(menu_id: &str, cx: &mut App) {
@@ -99,9 +122,15 @@ pub fn handle_menu(menu_id: &str, cx: &mut App) {
 }
 
 /// The bell-shaped ladybug, 36 px so it is sharp on Retina menu bars.
+#[cfg(target_os = "macos")]
+const TRAY_ICON: &[u8] = include_bytes!("../../resources/icons/tray-36.png");
+
+/// The app icon in colour: other systems do not adapt a black icon to a dark taskbar.
+#[cfg(not(target_os = "macos"))]
+const TRAY_ICON: &[u8] = include_bytes!("../../resources/icons/AppIcon.iconset/icon_32x32.png");
+
 fn tray_icon_image() -> Result<Icon, String> {
-    let png_bytes = include_bytes!("../../resources/icons/tray-36.png");
-    let image = image::load_from_memory_with_format(png_bytes, image::ImageFormat::Png)
+    let image = image::load_from_memory_with_format(TRAY_ICON, image::ImageFormat::Png)
         .map_err(|error| error.to_string())?
         .into_rgba8();
     let (width, height) = image.dimensions();

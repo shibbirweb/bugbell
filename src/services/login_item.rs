@@ -43,6 +43,7 @@ fn system_auto_launch() -> Result<AutoLaunch, AppError> {
     AutoLaunchBuilder::new()
         .set_app_name("Bugbell")
         .set_app_path(&binary_path.to_string_lossy())
+        .set_windows_enable_mode(auto_launch::WindowsEnableMode::CurrentUser)
         .build()
         .map_err(login_item_error)
 }

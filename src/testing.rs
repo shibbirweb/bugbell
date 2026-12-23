@@ -425,6 +425,7 @@ pub fn ui_context(
         watcher: Watcher::new(folder.to_path_buf(), settings, services),
         poll_commands,
         tray: None,
+        has_no_tray: false,
         watch_status: WatchStatus::default(),
         windows: HashMap::new(),
         clicked_notification: None,

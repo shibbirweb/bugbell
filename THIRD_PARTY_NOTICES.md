@@ -69,3 +69,6 @@ depends on, come with its source on crates.io.
 | `tokio` | 1.54.2 | MIT |
 | `schemars` | 1.2.3 | MIT |
 | `auto-launch` | 0.6.1 | MIT |
+| `zbus` (Linux) | 5.19.0 | MIT |
+| `windows-registry` (Windows) | 0.6.1 | MIT OR Apache-2.0 |
+| `embed-resource` (Windows, build only) | 3.0.12 | MIT |

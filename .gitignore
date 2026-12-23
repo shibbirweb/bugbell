@@ -8,3 +8,4 @@
 /website/out/
 /website/next-env.d.ts
 /website/*.tsbuildinfo
+/release/

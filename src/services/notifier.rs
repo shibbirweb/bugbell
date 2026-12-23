@@ -37,7 +37,9 @@ impl DesktopNotifier {
             let _ = notify_rust::set_application(bundle_id);
             crate::services::mac_notification::send_clicks_to(clicks.clone());
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "windows")]
+        register_app_name(bundle_id);
+        #[cfg(target_os = "linux")]
         {
             let _ = bundle_id;
         }
@@ -62,13 +64,28 @@ fn show(text: &NotificationText, target: NotificationTarget, _clicks: &Sender<No
     crate::services::mac_notification::show(text, &target);
 }
 
+/// Windows shows a notification under the name saved for its app id, and drops one with an unknown id.
+#[cfg(target_os = "windows")]
+fn register_app_name(app_id: &str) {
+    let _ = windows_registry::CURRENT_USER
+        .create(format!(r"Software\Classes\AppUserModelId\{app_id}"))
+        .and_then(|key| key.set_string("DisplayName", "Bugbell"));
+}
+
 /// Waits on its own thread until the system closes the notification or the user clicks it.
 #[cfg(not(target_os = "macos"))]
 fn show(text: &NotificationText, target: NotificationTarget, clicks: &Sender<NotificationTarget>) {
     let mut notification = notify_rust::Notification::new();
     notification.appname("Bugbell").summary(&text.summary).body(&text.body);
+    #[cfg(target_os = "windows")]
+    notification.app_id(crate::config::paths::APP_ID);
     #[cfg(target_os = "linux")]
-    notification.action("default", "Open");
+    notification
+        .icon(crate::config::paths::APP_ID)
+        .hint(notify_rust::Hint::DesktopEntry(
+            crate::config::paths::APP_ID.to_string(),
+        ))
+        .action("default", "Open");
     let Ok(handle) = notification.show() else {
         return;
     };

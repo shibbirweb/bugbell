@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use async_channel::Receiver;
 
-use crate::config::paths::AppPaths;
+use crate::config::paths::{APP_ID, AppPaths};
 use crate::config::settings::Settings;
 use crate::config::templates::Templates;
 use crate::services::claude_desktop::ClaudeDesktop;
@@ -45,7 +45,7 @@ pub fn configure() -> Result<App, AppError> {
     let services = WatcherServices {
         issue_source: sentry_client.clone(),
         secret_store: Arc::new(Keychain::new()),
-        notifier: Arc::new(DesktopNotifier::new("io.github.shibbirweb.bugbell", click_sender)),
+        notifier: Arc::new(DesktopNotifier::new(APP_ID, click_sender)),
         launcher: Arc::new(TerminalLauncher::for_this_os()),
         desktop_launcher: Arc::new(ClaudeDesktop::for_this_os()),
         link_opener: Arc::new(SystemLinkOpener),

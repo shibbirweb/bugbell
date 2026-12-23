@@ -33,17 +33,23 @@ pub fn open_link_command(link: &str) -> Result<CommandSpec, AppError> {
     if !is_web_link(link) {
         return Err(AppError::InvalidLink { link: link.to_string() });
     }
-    let program = if cfg!(target_os = "macos") {
-        "open"
-    } else if cfg!(target_os = "windows") {
-        "explorer"
-    } else {
-        "xdg-open"
-    };
+    if cfg!(target_os = "windows") {
+        return Ok(windows_link_command(link));
+    }
+    let program = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
     Ok(CommandSpec {
         program: program.to_string(),
         args: vec![link.to_string()],
     })
+}
+
+/// Hands a link to the program Windows has for it. `explorer` drops links with a query, and `cmd /c start` splits them at
+/// their `&`.
+pub fn windows_link_command(link: &str) -> CommandSpec {
+    CommandSpec {
+        program: "rundll32".to_string(),
+        args: vec!["url.dll,FileProtocolHandler".to_string(), link.to_string()],
+    }
 }
 
 pub fn is_web_link(link: &str) -> bool {

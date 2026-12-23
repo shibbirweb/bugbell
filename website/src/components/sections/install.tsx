@@ -9,11 +9,11 @@ import { cn } from "@/lib/utils";
 const installSteps = [
   {
     title: "Download",
-    text: "Get the zip for your Mac (Apple silicon or Intel) from the latest GitHub release.",
+    text: "Get the file for your Mac, Windows or Linux computer from the latest GitHub release.",
   },
   {
     title: "Open it once",
-    text: "Move Bugbell.app to Applications. It is signed ad hoc, not notarized, so macOS blocks the first open: click Done, then Open Anyway in System Settings, Privacy & Security.",
+    text: "On a Mac, move Bugbell.app to Applications. It is signed ad hoc, not notarized, so macOS blocks the first open: click Done, then Open Anyway in System Settings, Privacy & Security. On Windows, click More info, then Run anyway. On Linux, follow INSTALL.txt.",
   },
   {
     title: "Add your token",
@@ -30,7 +30,7 @@ export function Install() {
     <section id="install" className="scroll-mt-16 py-24">
       <div className="mx-auto max-w-6xl px-6">
         <SectionHeading eyebrow="Install" title="Up and running in a few minutes">
-          macOS first. Windows and Linux builds come later.
+          For macOS, and as a preview for Windows and Linux.
         </SectionHeading>
 
         <div className="mx-auto mt-12 grid max-w-5xl grid-cols-1 gap-10 lg:grid-cols-[1.2fr_1fr]">

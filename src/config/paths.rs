@@ -4,6 +4,9 @@ use directories::ProjectDirs;
 
 use crate::support::errors::AppError;
 
+/// Names Bugbell to the system: the macOS bundle id, the Windows app id and the Linux desktop file.
+pub const APP_ID: &str = "io.github.shibbirweb.bugbell";
+
 /// The system folders Bugbell keeps its files in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppPaths {

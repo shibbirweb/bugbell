@@ -8,6 +8,14 @@ fn web_links_open_with_the_system_opener() {
     if cfg!(target_os = "macos") {
         assert_eq!(command_spec.program, "open");
     }
+    if cfg!(target_os = "windows") {
+        assert_eq!(command_spec.program, "rundll32");
+        assert_eq!(
+            command_spec.args,
+            ["url.dll,FileProtocolHandler", "https://acme.sentry.example/issues/123/"]
+        );
+        return;
+    }
     assert_eq!(
         command_spec.args,
         vec!["https://acme.sentry.example/issues/123/".to_string()]

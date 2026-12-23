@@ -98,13 +98,14 @@ impl Launcher for TerminalLauncher {
             return Err(AppError::NoTerminal);
         };
         let command_spec = launch_command(target_os, repo_path, prompt_file, claude_command);
-        let mut child = Command::new(&command_spec.program)
-            .args(&command_spec.args)
-            .spawn()
-            .map_err(|error| AppError::LaunchFailed {
-                program: command_spec.program.clone(),
-                message: error.to_string(),
-            })?;
+        let mut command = Command::new(&command_spec.program);
+        command.args(&command_spec.args);
+        #[cfg(windows)]
+        open_in_new_console(&mut command);
+        let mut child = command.spawn().map_err(|error| AppError::LaunchFailed {
+            program: command_spec.program.clone(),
+            message: error.to_string(),
+        })?;
         // Some terminals (xterm) run until their window closes; wait on another thread so the caller never blocks
         // and the finished process is reaped.
         std::thread::spawn(move || {
@@ -114,8 +115,17 @@ impl Launcher for TerminalLauncher {
     }
 }
 
+/// Windows opens the new window in the user's default terminal, such as Windows Terminal.
+#[cfg(windows)]
+fn open_in_new_console(command: &mut Command) {
+    use std::os::windows::process::CommandExt as _;
+
+    let create_new_console = 0x0000_0010;
+    command.creation_flags(create_new_console);
+}
+
 /// The command that opens a new terminal window in `repo_path` running `<claude_command> "<prompt file text>"`.
-/// The prompt is read from the file by the shell, so multi-line prompts need no quoting on the command line.
+/// The prompt is read from the file by the shell, so no part of it is on the command line that starts the terminal.
 pub fn launch_command(target_os: TargetOs, repo_path: &Path, prompt_file: &Path, claude_command: &str) -> CommandSpec {
     let repo_text = repo_path.display().to_string();
     let prompt_file_text = prompt_file.display().to_string();
@@ -155,26 +165,41 @@ pub fn launch_command(target_os: TargetOs, repo_path: &Path, prompt_file: &Path,
                 ],
             }
         }
-        TargetOs::Windows => {
-            let powershell_command = format!(
-                "Set-Location -LiteralPath {}; {claude_command} (Get-Content -Raw -LiteralPath {})",
-                powershell_quote(&repo_text),
-                powershell_quote(&prompt_file_text),
-            );
-            CommandSpec {
-                program: "cmd".to_string(),
-                args: vec![
-                    "/c".to_string(),
-                    "start".to_string(),
-                    String::new(),
-                    "powershell".to_string(),
-                    "-NoExit".to_string(),
-                    "-Command".to_string(),
-                    powershell_command,
-                ],
-            }
-        }
+        TargetOs::Windows => CommandSpec {
+            program: "powershell".to_string(),
+            args: vec![
+                "-NoLogo".to_string(),
+                "-NoExit".to_string(),
+                "-Command".to_string(),
+                powershell_script(&repo_text, &prompt_file_text, claude_command),
+            ],
+        },
     }
+}
+
+/// Windows PowerShell passes a text on without escaping its quotes, so the script does that itself. Only `claude.exe`
+/// gets the prompt as text: any other program may be a batch file, and `cmd` would run parts of the prompt as commands.
+/// Those, and prompts too long for a Windows command line, get a sentence that names the prompt file. PowerShell keeps a
+/// text in one piece only when it has a space before its first quote, so a prompt without one gets a space in front.
+fn powershell_script(repo_text: &str, prompt_file_text: &str, claude_command: &str) -> String {
+    [
+        format!("Set-Location -LiteralPath {}", powershell_quote(repo_text)),
+        format!("$promptFile = {}", powershell_quote(prompt_file_text)),
+        format!(
+            "$words = [Management.Automation.PSParser]::Tokenize({}, [ref]$null) | Where-Object Type -ne 'Operator'",
+            powershell_quote(claude_command)
+        ),
+        "$program = Get-Command -Name ([string]@($words)[0].Content) -ErrorAction SilentlyContinue | \
+         Select-Object -First 1"
+            .to_string(),
+        r#"$task = [IO.File]::ReadAllText($promptFile) -replace '^(?=[^\s"]*")', ' ' -replace '(\\*)"', '$1$1\"' -replace '(\\+)\z', '$1$1'"#
+            .to_string(),
+        "if ($program.CommandType -ne 'Application' -or $program.Name -ne 'claude.exe' -or $task.Length -gt 30000) \
+         { $task = 'Read the file ' + $promptFile + ' and do the task in it.' }"
+            .to_string(),
+        format!("{claude_command} $task"),
+    ]
+    .join("; ")
 }
 
 /// The first known terminal found in the given folders (normally the folders on PATH).

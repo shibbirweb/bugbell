@@ -1,0 +1,28 @@
+Bugbell for Linux (x86_64), a preview
+
+It was built and tested automatically, but nobody has tried it by hand yet. Please report what does not work:
+https://github.com/shibbirweb/bugbell/issues
+
+Install it for your user, from this folder:
+
+  mkdir -p ~/.local/bin ~/.local/share/applications ~/.local/share/icons/hicolor/256x256/apps
+  cp bugbell ~/.local/bin/
+  cp io.github.shibbirweb.bugbell.png ~/.local/share/icons/hicolor/256x256/apps/
+  sed "s|^Exec=.*|Exec=$HOME/.local/bin/bugbell|" io.github.shibbirweb.bugbell.desktop \
+    > ~/.local/share/applications/io.github.shibbirweb.bugbell.desktop
+
+Then start Bugbell from your applications, or run ~/.local/bin/bugbell.
+
+It needs:
+
+  - A 64-bit desktop with X11 or Wayland and a Vulkan or OpenGL driver, as new as Ubuntu 22.04 or Debian 12.
+  - libxkbcommon-x11 (on Debian and Ubuntu: sudo apt-get install libxkbcommon-x11-0).
+  - A Secret Service for the Sentry token, such as GNOME Keyring or KWallet.
+  - x-terminal-emulator, gnome-terminal, konsole or xterm, to open Claude Code in.
+
+The icon shows in the tray of KDE Plasma and of other desktops with StatusNotifierItem support. GNOME needs the
+"AppIndicator and KStatusNotifierItem Support" extension, which Ubuntu has already. Without a tray Bugbell opens its
+Issue window at start and runs until you close it.
+
+To remove it, delete the three files again, and ~/.config/autostart/Bugbell.desktop if you used Start at login.
+Settings are in ~/.config/bugbell and ~/.local/share/bugbell.
