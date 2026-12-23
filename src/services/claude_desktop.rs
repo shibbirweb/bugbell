@@ -55,13 +55,14 @@ impl DesktopLauncher for ClaudeDesktop {
             DesktopOs::MacOs | DesktopOs::Linux => desktop_link(prompt, repo_path),
         };
         let command_spec = desktop_open_command(self.desktop_os, &link);
-        let mut child = Command::new(&command_spec.program)
-            .args(&command_spec.args)
-            .spawn()
-            .map_err(|error| AppError::LaunchFailed {
-                program: command_spec.program.clone(),
-                message: error.to_string(),
-            })?;
+        let mut command = Command::new(&command_spec.program);
+        command.args(&command_spec.args);
+        #[cfg(target_os = "linux")]
+        crate::services::graphics::keep_choice_from(&mut command);
+        let mut child = command.spawn().map_err(|error| AppError::LaunchFailed {
+            program: command_spec.program.clone(),
+            message: error.to_string(),
+        })?;
         std::thread::spawn(move || {
             let _ = child.wait();
         });

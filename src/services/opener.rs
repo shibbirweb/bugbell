@@ -13,13 +13,14 @@ pub struct SystemLinkOpener;
 impl LinkOpener for SystemLinkOpener {
     fn open(&self, link: &str) -> Result<(), AppError> {
         let command_spec = open_link_command(link)?;
-        let mut child = Command::new(&command_spec.program)
-            .args(&command_spec.args)
-            .spawn()
-            .map_err(|error| AppError::LaunchFailed {
-                program: command_spec.program.clone(),
-                message: error.to_string(),
-            })?;
+        let mut command = Command::new(&command_spec.program);
+        command.args(&command_spec.args);
+        #[cfg(target_os = "linux")]
+        crate::services::graphics::keep_choice_from(&mut command);
+        let mut child = command.spawn().map_err(|error| AppError::LaunchFailed {
+            program: command_spec.program.clone(),
+            message: error.to_string(),
+        })?;
         std::thread::spawn(move || {
             let _ = child.wait();
         });

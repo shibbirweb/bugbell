@@ -16,7 +16,10 @@ fn main() -> ExitCode {
 
 fn run_tray_app() -> ExitCode {
     #[cfg(target_os = "linux")]
-    app::support::graphics_log::print_when_asked();
+    {
+        app::support::graphics_log::print_when_asked();
+        app::services::graphics::avoid_software_vulkan();
+    }
     let mut running_instance = None;
     // macOS itself brings up the app that runs.
     if !cfg!(target_os = "macos") {

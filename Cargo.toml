@@ -50,6 +50,8 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 # Print what the graphics libraries report when a window stays empty.
 env_logger = { version = "0.11.13", default-features = false }
 log = "0.4.35"
+# Finds out which graphics drivers there are. GPUI already uses it.
+wgpu = { version = "31.0.1", default-features = false, features = ["std", "vulkan", "gles"] }
 tray-icon = { version = "0.28.0", default-features = false, features = ["ksni"] }
 # Asks the desktop whether it shows tray icons. The tray and the keychain already use it.
 zbus = { version = "5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
