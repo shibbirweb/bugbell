@@ -20,6 +20,9 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, App, AppContext as _, HeadlessAppContext, ScrollDelta, Window, point, px, size};
 use jiff::Timestamp;
 
+/// Clicks and types in the window before its image is made. What it asks Sentry is answered before the next step.
+type PrepareStep = fn(&mut Window, &mut App);
+
 fn main() {
     let image_folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/window-images");
     std::fs::create_dir_all(&image_folder).expect("create the image folder");
@@ -132,14 +135,14 @@ fn main() {
                 window.click("tab-details", cx);
             },
         );
-        let detail_images: [(&str, fn(&mut Window, &mut App)); 3] = [
+        let detail_images: [(&str, PrepareStep); 3] = [
             ("details-error", scroll_to_error),
             ("details-request", scroll_to_request),
             ("details-activity", scroll_to_activity),
         ];
         for (name, prepare) in detail_images {
             let image_path = image_folder.join(format!("{name}-{}.png", theme_mode.name()));
-            let steps = [open_details as fn(&mut Window, &mut App), prepare];
+            let steps = [open_details as PrepareStep, prepare];
             render_window(&image_path, theme_mode, made_up_issues(), windows::issues::open, &steps);
         }
         render("issues-empty", Vec::new(), windows::issues::open, |_, _| {});
@@ -431,7 +434,7 @@ fn render_window(
     theme_mode: ThemeMode,
     issues: Vec<IssueRecord>,
     open: impl FnOnce(&mut App),
-    prepare_steps: &[fn(&mut Window, &mut App)],
+    prepare_steps: &[PrepareStep],
 ) {
     let temp = TempDir::new("window-images");
     save_issues(temp.path(), issues);

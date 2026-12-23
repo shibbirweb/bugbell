@@ -390,7 +390,7 @@ fn read_files(folder: &Path, file_texts: &mut Vec<String>) {
         if path.is_dir() {
             read_files(&path, file_texts);
         } else {
-            file_texts.push(String::from_utf8_lossy(&fs::read(&path).unwrap()).to_string());
+            file_texts.push(String::from_utf8_lossy(&fs::read(path).unwrap()).to_string());
         }
     }
 }

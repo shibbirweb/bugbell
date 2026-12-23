@@ -226,7 +226,7 @@ impl IssueDetailsPane {
                 summary,
                 is_open,
                 has_copy_trace,
-            } => self.render_section(fold_id, *title, summary, *is_open, *has_copy_trace, position == 0, cx),
+            } => self.render_section(fold_id, title, summary, *is_open, *has_copy_trace, position == 0, cx),
             DetailRow::Subtitle(text) => div()
                 .pt(SPACE_S)
                 .text_xs()
