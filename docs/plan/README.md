@@ -351,55 +351,42 @@ Part 9: (2026-12-23, not done: steps 1 to 4 done; the full test is paused at its
 - State: branch `part-9`, head `b7b56e4`, pushed, not merged. The advisor committed and pushed it with the user's yes, after this session's permission check refused the commit. That yes covered this one commit: ask the user again before any fix is committed. CI run 51317226144: green (the arm64 build on its third attempt). The three app files are backed up in the session scratchpad. After the pause no Bugbell is running, `settings.json` and `templates.json` equal the backup, and `state.json` has the app's own check (level and counts filled in on all 85 records) plus one issue that went from pending to handled at 19:30:58 without a prompt file. No test step did that; it fits Open in Claude Desktop, most likely the user trying the app, so it was left as it is. Take a new backup before the test starts again. No app code in `src/` or `tests/` changed.
 - Paused: the full test started at 19:28 on the arm64 app of run 51317226144 and was paused by the advisor at its step 1, which the user had not answered. The user asked for changes to the Issue window first, as a new part on this same branch. The test starts again from step 1 on the new build, with that part's own checks added to the list below. This session changes nothing more in the worktree.
 - Left: step 5 with the user. The website changes build locally (C08); Pages builds and publishes them after the merge.
-- The full test with the user, in this order (back up the three files first; ask the user to quit other copies):
-  1. Start: only the bell, no window, no Dock icon. The tray menu, light and dark.
-  2. Settings: Tab through every field, Cancel, Escape, Return saves; Test connection shows the count.
-  3. F7g08: read the three numbers aloud, press + once on Issues per load, read all three again, Save; the session reads the file. Open Settings again, press - once on the same row, read all three, Save, and say whether the window closed. Wrong numbers on screen mean extra presses or a button bug; right numbers on screen with a wrong file mean a save bug; an unchanged file time means Save never ran.
-  4. Start at login, only if the user wants it.
-  5. Pause, then Resume, then Check now: menu texts, and `state.json` stays unchanged while paused.
-  6. A new issue: remove one record from `state.json` under the lock, with the user's yes, then Check now: one notification, count 1.
-  7. Issue window, look in light and dark, smallest size, New and All assigned, Show more, arrow keys, Tab, Escape.
-     From part 7i, at the same step:
-     - The four views and the filter fit at the smallest size; New and Mine show your name, events and last seen on each row.
-     - Everyone: issues of several people and Unassigned ones, only from the mapped projects; Show more; Refresh.
-     - The filter: Me, Unassigned, one person and one team give the same issues as the same search in Sentry (F7i01 is not tried on the real Sentry).
-     - The project filter in all four views, alone and with the assignee filter; the count in the menu bar stays the same; an empty list names the filter and Clear filters works.
-     - Resolved: your resolved issues, marked "Resolved in Sentry"; no Later or Ignore there, nor on other people's issues.
-     - The badges Opened and Seen on the issues from before; the known gaps are in F7i03.
-     - First seen and Last seen: hold the pointer over them for the full date and time, in local time.
-     - After Everyone and Resolved were used, Check now changes neither the count nor sends a notification for them, and `state.json` holds no other person's name.
-     - Start in terminal for someone else's issue, only if the user wants it: it shows Opened, and `opened_elsewhere` in `state.json` has its id.
-     From part 7j, at the same step:
-     - A template with every event variable on a real issue: the stack trace starts with the failing frame, the values match Sentry, and no local variables, user, cookies, headers, body or query strings are in the prompt.
-     - Type in the prompt while it says "Loading event details...": the text stays.
-     - Refresh after a change in Sentry: header, row and the time beside the button change, an edited prompt stays, Bugbell's badge and the count stay.
-     - Priority on the rows and in the header is the one Sentry shows; an issue without one shows nothing.
-     - Open replay on an issue with a replay opens that recording on the user's Sentry site (F7j02), and on one without says "No replay for the latest event."
-     - `get_prompt` over MCP with such a template gives the event's values.
-     From part 7k, at the same step:
-     - One real issue side by side with its page on the Sentry site: overview numbers, both charts, every exception and frame, breadcrumbs, request, user, tags, contexts and activity say the same. Note what the site shows and Bugbell does not.
-     - The spread of the tags, the attachments and the suspect commits load with the present token (F7k01, F7k02 are not tried on the real Sentry); what it may not read is named in one line at the end.
-     - First, Older, Newer and Latest, on an issue with several events; Copy for the event id.
-     - Details at the smallest size, in light and dark; a long stack trace and a large request body scroll without a pause, also with Show all.
-     - Select text with the mouse across lines, copy it with Command-C; Copy stack trace.
-     - Command-1 and Command-2, the arrow keys after a click into the details, Page Up and Page Down there; an edited prompt is still there after a look at Details.
-     - After Details was used: `state.json` and `prompts/` hold nothing of it.
-     From part 7l, at the same step:
-     - One combination in Everyone (priority High, level Error, last seen in the last 7 days, one release) lists the same issues, in the same order, as that search on the Sentry site with the same projects and 90 days.
-     - Each of these alone, compared with the site: environment, first release, error type (one with a backslash, such as a PHP class), unhandled, browser, system, category, URL, HTTP status, one tag of your own, two people at once, events at least 100 (F7l01 to F7l04 are not tried on the real Sentry).
-     - An environment that does not exist: the message names the environment, the filter stays, Change the filters opens the panel.
-     - New with an environment: a short loading state, then only your own matching issues; the count in the menu bar stays, and Check now neither changes it nor notifies.
-     - The search box: a word from a title, a word that is only in the message (Everyone), a short id; the list waits until you stop typing.
-     - Each order in each view; no Priority in Everyone and Resolved.
-     - The panel by keyboard only: Tab, Space, Return, Escape; at the smallest size, in light and dark; many chips scroll and the list stays usable.
-     - Close and open the window: the filters and the order are back, the chips show them, and `settings.json` holds no search text and nobody else's name or address. Saving Settings keeps them.
-  8. Issue window: choose an action, type and paste in the prompt, add a note, Copy prompt, Open in Sentry; Check now leaves the text alone.
-  9. Real issue, the user picks it: Later, and it returns after the snooze (set to 1 minute for this).
-  10. Real issue, the user picks it: Ignore; the count follows and it stays away after Check now.
-  11. Real issue, opens Claude Code in the user's repository: Start in terminal by Return in the note, then Open in Claude Desktop; the prompt starts with the safety check. An unmapped project shows its warning.
-  12. Templates window: look, New template, Return saves, the variables, paste, the safety switch, Reset, Delete, Tab, Escape, smallest size; a saved template shows in an open Issue window.
-  13. `set_status` over MCP while the app runs: the tray and the Issue window follow.
-  14. The session measures memory with a window open and a minute after closing; then Quit.
+- The full test with the user, in this order (tidied by part 7m on 2026-12-24, grouped by window; what CI proves is left out, so the checks that older blocks place "under step 7" are now in steps 4 to 9). Before it: back up the three files, and ask the user to quit other copies.
+  1. Start and menu bar: only the bell, no window, no Dock icon; the menu in light and dark. Pause, Resume, Check now: `state.json` stays unchanged while paused.
+  2. Notifications (no test can prove a click, F7m01). With the user's yes, remove records from `state.json` under the lock, then Check now:
+     - One record: one notification, count 1, no window by itself. Click it with the Issue window closed, and again with another issue on screen: that issue opens, also when it is no longer the newest notification.
+     - Two records: one notification for both; the click opens New.
+     - Wait a day or longer with a notification left in the Notification Center: Bugbell stays idle, and the click still works.
+     - Quiet hours from a minute ago to a few minutes ahead, then a removed record and Check now: nothing shows, the count goes up, the menu says "Quiet until", and one notification comes within a minute after the end. Best also once over a night with the Mac asleep.
+     - `substatus` is in `state.json` after a check (F7m03). The first check after the update notified nothing. "Came back" and "Getting worse" only when a real issue changes; the mark agrees with the Sentry site.
+  3. Settings, light and dark, smallest size: Tab through every field, Cancel, Escape, Return saves; Test connection shows the count; Quiet hours shows its two times. Start at login only if the user wants it. F7g08: read the three numbers aloud, press + once on Issues per load, read all three, Save, the session reads the file; then the same with -. Wrong numbers on screen: a button bug; right on screen but wrong in the file: a save bug; an unchanged file time: Save never ran.
+  4. Issue window, the lists, light and dark, smallest size:
+     - All four views: name, events, last seen, priority and badges fit; Show more, arrow keys, Tab, Escape; the pointer over First seen and Last seen shows the local date and time.
+     - Everyone: several people, Unassigned ones, only mapped projects. Resolved: yours, without Later and Ignore; none on other people's issues either.
+     - After both were used, Check now changes neither the count nor notifies for them, and `state.json` holds nobody else's name.
+  5. Issue window, search and filters, against the same search on the Sentry site (F7i01, F7l01 to F7l04 are not tried on the real Sentry):
+     - In Everyone, one combination (priority High, level Error, last 7 days, one release) lists the same issues in the same order.
+     - Each alone: Me, Unassigned, one person, one team, two people at once, environment, first release, error type (one with a backslash), unhandled, browser, system, category, URL, HTTP status, one tag of your own, events at least 100.
+     - An environment that does not exist: the message names it, and Change the filters opens the panel. New with an environment: loading, then only your matching issues; the count stays.
+     - Search: a word of a title, a word only in the message (Everyone), a short id. The panel by keyboard only; many chips scroll.
+     - Close and open the window, also after a click on a notification whose issue the filter hides: filters and order are back.
+  6. Issue window, the header:
+     - Refresh after a change in Sentry: header, row and time change; an edited prompt, the badge and the count stay.
+     - Open replay opens that recording on the user's Sentry site (F7j02); without one it says so.
+     - Copy summary, pasted into a chat: right values, UTC times, nothing about affected users. Open in Sentry.
+  7. Issue window, Details, light and dark, smallest size:
+     - One real issue beside its page on the Sentry site: overview, both charts, exceptions and frames, breadcrumbs, request, user, tags, contexts, activity. Note what the site has and Bugbell does not.
+     - Tag spread, attachments and suspect commits load with the present token (F7k01, F7k02), or one line names what it may not read. First, Older, Newer, Latest.
+     - A long stack trace and a large request body scroll without a pause, also with Show all. Select across lines with the mouse, Command-C; Copy stack trace. Command-1, Command-2, Page Up, Page Down.
+     - Afterwards `state.json` and `prompts/` hold nothing of it.
+  8. Issue window, the prompt: choose an action, type and paste, add a note, Copy prompt; Check now leaves the text alone. A template with every event variable on a real issue: the failing frame first, values as in Sentry, no local variables, user, cookies, headers, body or query strings. Text typed during "Loading event details..." stays.
+  9. Real issues, the user picks each:
+     - Later (snooze set to 1 minute): it returns once. Ignore: the count follows, and it stays away after Check now.
+     - Start in terminal by Return in the note, then Open in Claude Desktop, in the user's repository: the prompt starts with the safety check, and the history line shows both starts. An unmapped project shows its warning.
+     - Start for someone else's issue, only if the user wants it: it shows Opened, and `state.json` has only its id.
+  10. Templates window, light and dark, smallest size: New template, Return saves, variables, paste, safety switch, Reset, Delete, Tab, Escape; a saved template shows in an open Issue window.
+  11. MCP while the app runs: `set_status`, and the tray and the window follow; `get_prompt` with an event template gives the event's values; the history line is still there afterwards.
+  12. The session measures memory with a window open and a minute after closing; then Quit, also with a notification still on screen.
 - Covered by tests, not by hand, because they would replace the saved token: first launch with no token, 401 and 404 messages (`tests/sentry.rs`, `tests/check_connection.rs`, `tests/settings_window.rs`; first launch was seen by hand in F705).
 - Decisions: D53. Facts F901 to F906. Checks C01 to C10.
 - Files: `.github/workflows/{ci,release}.yml`, `README.md`, `AGENTS.md`, `THIRD_PARTY_NOTICES.md`, `website/src/` (five files). Plan: `README.md`, `facts.md`, `checks.md`, uncommitted for the advisor. No local Rust build.
@@ -410,10 +397,12 @@ Part 7m: (2026-12-24, not done: steps 1 to 7 written in `worktrees/part-7m`, unc
 - How it works: `src/actions/reconcile_assignments.rs` decides what to notify, `hold_notifications.rs` holds it in quiet hours and releases it, `src/services/notifier.rs` words it, and `mac_notification.rs` shows it and receives clicks (F7m01). A click goes through `UiContext::clicked_notification` to `follow_notification` in `issues.rs`. The history is `src/models/history.rs`, kept in `state.json` beside the issues, by issue id.
 - `state.json` gains `substatus` on the user's own issues, `held_issues` (ids) and `history` (time, template name, app). `settings.json` gains `notify_changes` and `quiet_hours`. Old files load.
 - Choices within the plan, for the advisor to check: with both new settings off, Bugbell notifies the same issues at the same time as before, but the text still says "Came back", "Getting worse" or "high priority". A change that the user already saw through Refresh is not notified afterwards. `check_now` over MCP ignores quiet hours, because Claude was asked for the answer, and leaves held issues to the tray app. While paused, held issues wait for Resume.
+- A click on a notification never changes the filters. An issue they hide, or one that waits for Sentry's answer to a filter, is shown without a row in the list, and the window says when a filter hides it.
 - A click on a notification for another issue replaces an edited prompt, as a click on another row does. A click on the issue already on screen leaves everything as it is.
 - The Settings window opens 80 pixels taller (770) for the two new rows; the smallest size did not change.
 - Facts F7m01 to F7m04.
-- Left: CI pending, then the images (new: `issues-history-small`; changed: all Issue and Settings images), new README pictures of the Settings and Issue windows, the checks in the `Part 9:` list and its tidying (when the advisor says so), then the tick in Status.
+- CI run 51409508703 at `bb4c8fd`, together with part 7l: clippy stopped on one lint (`PollCommand` had grown too large, fixed with a `Box`), so no test ran and no image was made. The app's own code compiled in it.
+- Left: CI pending, then the images (new: `issues-history-small`; changed: all Issue and Settings images), new README pictures of the Settings and Issue windows, then the tick in Status. The list in `Part 9:` is tidied, from 14 steps with four parts' additions to 12.
 
 Part 7l: (2026-12-24, not done: steps 1 to 11 written; CI pending, in the one run with part 7m)
 - State: uncommitted in `worktrees/part-9` on `3a8dfe9`, never compiled (no local Rust build). `cargo fmt` clean, private-name scan clean. The diff and the tests were read through once more against the crate sources; that found two lint errors, which are fixed. Commit message: `feat:[#23] filter by every issue field, search and sort in the Issue window`.
