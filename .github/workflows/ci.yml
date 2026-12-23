@@ -55,18 +55,16 @@ jobs:
 
   build:
     name: build (macOS ${{ matrix.arch }})
-    runs-on: ${{ matrix.runner }}
-    # The same runners and targets as the Release workflow, so a release never builds something for the first time.
+    # Both on Intel: GitHub often has no arm64 Mac free, and Apple's tools build for either processor on both.
+    runs-on: macos-26-intel
     strategy:
       fail-fast: false
       matrix:
         include:
           - target: aarch64-apple-darwin
             arch: arm64
-            runner: macos-latest
           - target: x86_64-apple-darwin
             arch: x86_64
-            runner: macos-26-intel
     steps:
       - uses: actions/checkout@v7
 
@@ -75,12 +73,17 @@ jobs:
           targets: ${{ matrix.target }}
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
 
       - name: cargo build --release
         run: cargo build --release --locked --target ${{ matrix.target }}
 
       - name: Bundle Bugbell.app (ad hoc signed)
         run: scripts/bundle-macos.sh target/${{ matrix.target }}/release/bugbell
+
+      - name: Check the processor of the app
+        run: test "$(lipo -archs dist/Bugbell.app/Contents/MacOS/bugbell)" = "${{ matrix.arch }}"
 
       - name: Zip the app and report sizes
         run: |
