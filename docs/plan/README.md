@@ -222,6 +222,7 @@ Keychain entry: service `bugbell`, account `sentry-token`.
 | 7j | #21 | `part-07j-event-variables.md` | Prompt variables from the latest event: stack trace, environment, release, breadcrumbs and more; a Refresh button for one issue; the issue's priority; a link to its session replay; on branch `part-9`, after 7i (D56 to D59) |
 | 7k | #22 | `part-07k-issue-details.md` | A Details tab with everything Sentry's issue page shows, read-only; on branch `part-9`, after 7j (D61) |
 | 7l | #23 | `part-07l-filters.md` | Filters for every issue field, a search box and sorting in the Issue window; on branch `part-9`, after 7k (D62) |
+| 7m | #24 | `part-07m-notifications-and-history.md` | Clickable notifications that say why, quiet hours, history of started sessions, copy summary; on branch `part-9`, after 7l (D64) |
 | 8 | #8 | `part-08-release-workflow.md` | Release workflow (D23): automatic version bump, CHANGELOG section as release notes, macOS arm64 and Intel zips; Windows and Linux jobs written but off |
 | 8b | #9 | `part-08b-readme-and-diagram.md` | README with logo header, LICENSE.md, THIRD_PARTY_NOTICES.md, logo SVGs, interactive diagram page and static SVG, Pages workflow (D27) |
 | 8c | #12 | `part-08c-landing-page.md` | Next.js static landing page in `website/` with shadcn/ui, Magic UI and Motion, deployed to GitHub Pages with the diagram at `/diagram/` (D28) |
@@ -250,6 +251,7 @@ Parallel runs (D21, D27): parts 3 and 4 may run at the same time after part 2, a
 - [ ] Part 7j stack trace and event variables
 - [ ] Part 7k full issue details in the Issue window
 - [ ] Part 7l filters for every issue field
+- [ ] Part 7m smarter notifications, history and sharing
 - [x] Part 8 release workflow (2026-12-18, merged into `main`)
 - [x] Part 8b README, license and diagram (2026-12-18, merged into `main`)
 - [x] Part 8c landing page (2026-12-18, merged into `main`)
@@ -319,7 +321,8 @@ Parallel runs (D21, D27): parts 3 and 4 may run at the same time after part 2, a
 - D60 (2026-12-23): the Issue window also filters by project, in every view and together with the assignee filter; built in part 7i, which was already running. Reason: the user asked for it.
 - D61 (2026-12-23): the Issue window gets a Details tab with what Sentry's own issue page shows: errors, breadcrumbs, request, user, tags, events over time, activity and comments. Read-only, in memory only. Reason: the user wants every detail of an issue, "so that no need to visit the sentry site". Session replays still open in the browser (D59), and Bugbell still changes nothing in Sentry.
 - D62 (2026-12-23): the Issue window gets filters for every issue field that Sentry can search, with a search box and a sort order. Filters only change what the window lists, never the notifications or the count. Reason: the user asked for a "filter for every values where possible"; the search box and the sort order were the advisor's addition.
-- D63 (2026-12-23): the first release comes after all parts (7i, 7j, 7k, 7l), with the one full test just before it. Reason: the user's choice, "After all parts", over releasing after 7j. The advisor starts each next part when the one before it is done and its CI is green.
+- D63 (2026-12-23): the first release comes after all parts (7i, 7j, 7k, 7l, and 7m since D64), with the one full test just before it. Reason: the user's choice, "After all parts", over releasing after 7j. The advisor starts each next part when the one before it is done and its CI is green.
+- D64 (2026-12-23): part 7m adds five features the advisor chose: a click on a notification opens the issue, notifications for issues that come back or get worse, quiet hours, a history of started sessions, and Copy summary. Reason: the user asked the advisor to add what helps; these save time without interrupting (D5). No further features before the first release unless the user asks. Left for later: resolving and assigning from Bugbell (needs a token with write access), a notice about new Bugbell versions, a keyboard shortcut that works in every app.
 
 ## Handoff
 
@@ -334,7 +337,7 @@ Advisor (2026-12-19, written before compacting the advisor session):
 - Done: part 7g (issue #18) on 2026-12-23, on branch `gpui`, not merged.
 - Merged: parts 7g and 7h (GPUI, issues #18 and #19), squashed into one commit on 2026-12-23. Slint is gone from `main`.
 - In progress: part 9 (issue #9), branch `part-9`, head `b7b56e4`, CI green. Its full test is paused at step 1 for part 7i.
-- Next: part 7i (issue #20), running since 2026-12-23, then part 7j (issue #21), then part 7k (issue #22), then part 7l (issue #23), one after the other in worktree `worktrees/part-9` on the same branch `part-9`. Then the part 9 session runs the full test from step 1 on the new build, and the advisor merges `part-9` into `main` when it passes (the user asked for that in advance). The first release is the user's to start.
+- Next: part 7i (issue #20), running since 2026-12-23, then part 7j (issue #21), then part 7k (issue #22), then part 7l (issue #23), then part 7m (issue #24), one after the other in worktree `worktrees/part-9` on the same branch `part-9`. Then the part 9 session runs the full test from step 1 on the new build, and the advisor merges `part-9` into `main` when it passes (the user asked for that in advance). The first release is the user's to start.
 - Standing user instructions: the user clicks through hands-on checks, guided one step at a time, and the session checks the saved files (D45); merge finished parts after their checks and CI; push `main` after merges; archive a part's session after its merge only when the user says so; remove merged worktrees; no local Rust builds (CI builds, `gh workflow run CI --ref <branch>` when GitHub has no Apple Silicon runner, never delete or force-push branches); scan for the private names in `private.local.md` before every push.
 
 Part 9: (2026-12-23, not done: steps 1 to 4 done; the full test is paused at its step 1)
