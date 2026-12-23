@@ -9,7 +9,7 @@ use app::testing::{FakeIssueSource, FakeLoginItem, FakeSecretStore, TempDir, sam
 use app::ui::windows::{self, WindowKind};
 use app::ui::{UiContext, install};
 use gpui_kit::test::{TestEventExt as _, TestQueryExt as _, TestWindowExt as _};
-use gpui_kit::{AnyWindowHandle, App, ClipboardItem, MouseButton, TestAppContext, Window};
+use gpui_kit::{AnyWindowHandle, App, AppContext as _, ClipboardItem, MouseButton, TestAppContext, Window};
 
 const SELECT_ALL: &str = if cfg!(target_os = "macos") { "cmd-a" } else { "ctrl-a" };
 const PASTE: &str = if cfg!(target_os = "macos") { "cmd-v" } else { "ctrl-v" };

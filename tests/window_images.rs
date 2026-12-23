@@ -37,6 +37,15 @@ fn main() {
             },
         );
         render_window(
+            &image_folder.join(format!("settings-choice-{name}.png")),
+            theme_mode,
+            windows::settings::open,
+            |window, cx| {
+                window.click("start-at-login", cx);
+                window.click("open-claude-in", cx);
+            },
+        );
+        render_window(
             &image_folder.join(format!("coming-next-{name}.png")),
             theme_mode,
             |cx| windows::coming_next::open(WindowKind::Issues, cx),

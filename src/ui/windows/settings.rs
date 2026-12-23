@@ -354,6 +354,7 @@ impl SettingsWindow {
         section("General", cx).child(row(
             "Start at login",
             Switch::new("start-at-login")
+                .mt(px(5.))
                 .accessibility_label("Start at login")
                 .checked(self.is_start_at_login)
                 .on_change(cx.listener(|this, is_checked: &bool, _, cx| {
@@ -529,11 +530,12 @@ impl Status {
             .test_support()
             .role(Role::Status)
             .aria_label(self.message.clone())
+            .w_full()
             .items_start()
             .gap(px(6.))
             .text_sm()
             .text_color(color)
-            .child(Icon::new(icon_name).small().flex_shrink_0().mt(px(2.)))
+            .child(Icon::new(icon_name).small().flex_shrink_0().mt(px(4.)))
             .child(div().flex_1().min_w_0().child(self.message.clone()))
             .into_any_element()
     }

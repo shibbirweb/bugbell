@@ -42,6 +42,14 @@ pub fn apply(theme_mode: ThemeMode, cx: &mut App) {
             theme.border = color(0x323949);
             theme.input = color(0x444D61);
             theme.ring = gold;
+            theme.button = color(0x2A3142);
+            theme.button_hover = color(0x343C50);
+            theme.button_active = color(0x3D465C);
+            theme.accent = color(0x343C50);
+            theme.list_hover = color(0x343C50);
+            theme.list_active = color(0x343C50);
+            theme.switch = color(0x444D61);
+            theme.switch_thumb = color(0xFFFFFF);
             theme.danger = color(0xFF8589);
             theme.success = color(0x4CC38A);
             theme.warning = gold;
