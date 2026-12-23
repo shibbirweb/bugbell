@@ -3,7 +3,7 @@
 Guidance for coding agents (and people) working in this repository. `CLAUDE.md` imports this file, so Claude Code
 and other agents read the same rules.
 
-Bugbell is a cross-platform menu bar (tray) app in Rust with a native Slint UI. It polls Sentry with the user's
+Bugbell is a cross-platform menu bar (tray) app in Rust with a native GPUI UI (through GPUI Kit). It polls Sentry with the user's
 personal read-only token for unresolved issues assigned to them, notifies, lets the user pick an action with an
 editable prompt, and opens Claude Code in a terminal in the mapped local repo. The same binary run as `bugbell mcp`
 is a stdio MCP server over the app's state. Bugbell only reads from Sentry; it never resolves, assigns or edits
@@ -15,6 +15,7 @@ anything there.
 cargo build                                   # debug build
 cargo test                                    # all tests
 cargo test --test reconcile                   # one test file
+cargo test --test window_images               # renders the windows to PNG files in target/window-images
 cargo fmt --check                             # formatting
 cargo clippy --all-targets -- -D warnings     # lints, must be clean
 cargo clean                                   # run when a build session ends, to save disk space
@@ -27,10 +28,8 @@ The folders follow the Laravel Rust starter's layout and style (without using th
 | Path | What lives there |
 |---|---|
 | `Cargo.toml` | `[lib] name = "app"`, so tests import `app::...` |
-| `build.rs` | `slint-build` compiles `resources/ui/app.slint` |
 | `rustfmt.toml` | `max_width = 120` |
 | `.github/workflows/` | `ci.yml`, `release.yml` |
-| `resources/ui/` | Slint files (`app.slint`, `settings.slint`, `issues.slint`) |
 | `resources/icons/` | tray and app icons |
 | `resources/skill/SKILL.md` | the Claude Code skill shipped to users (uses the MCP tools) |
 | `resources/macos/Info.plist` | bundle template |
@@ -44,7 +43,7 @@ The folders follow the Laravel Rust starter's layout and style (without using th
 | `src/services/` | `sentry.rs`, `keychain.rs`, `notifier.rs`, `terminal.rs` (each with its trait when tests need a fake), `watcher.rs` |
 | `src/jobs/` | `check_assignments.rs`: the poll thread |
 | `src/console/` | `mcp.rs`: the stdio MCP server command |
-| `src/ui/` | Slint glue only: `tray.rs`, `handlers/settings.rs`, `handlers/issues.rs` |
+| `src/ui/` | GPUI code only: `mod.rs` (event loop, `UiContext`), `tray.rs`, `theme.rs`, `windows/` (one file per window, and the parts they share) |
 | `src/support/` | `action.rs` (Action enum), `errors.rs` (AppError), `json_file.rs` (JSON file read and atomic write) |
 | `src/testing.rs` | shared test setup and fakes |
 | `tests/` | one file per feature (`reconcile.rs`, `issue_state.rs`, `settings.rs`, ...) |

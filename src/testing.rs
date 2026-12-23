@@ -1,11 +1,16 @@
 //! Shared test setup and fakes. Only tests use this module.
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex};
 
+use crate::actions::watch_status::WatchStatus;
+use crate::config::paths::AppPaths;
 use crate::config::settings::Settings;
+use crate::jobs::check_assignments::PollCommand;
 use crate::models::issue::{Issue, IssueRecord, IssueStatus};
 use crate::services::claude_desktop::DesktopLauncher;
 use crate::services::keychain::SecretStore;
@@ -13,7 +18,9 @@ use crate::services::login_item::LoginItem;
 use crate::services::notifier::Notifier;
 use crate::services::sentry::IssueSource;
 use crate::services::terminal::Launcher;
+use crate::services::watcher::{Watcher, WatcherServices};
 use crate::support::errors::AppError;
+use crate::ui::UiContext;
 
 /// A fresh folder under the system temp folder, removed when dropped.
 pub struct TempDir {
@@ -67,6 +74,9 @@ pub fn sample_record(issue_id: &str, status: IssueStatus, first_seen_by_app: i64
         status,
         snooze_until: None,
         first_seen_by_app,
+        level: None,
+        event_count: None,
+        user_count: None,
     }
 }
 
@@ -191,4 +201,36 @@ impl LoginItem for FakeLoginItem {
         self.changes.lock().expect("changes lock").push(is_enabled);
         Ok(())
     }
+}
+
+/// The UI context over fakes, with its files in `folder`, and the end that receives what it tells the poll thread.
+pub fn ui_context(
+    folder: &Path,
+    settings: Settings,
+    issue_source: FakeIssueSource,
+    secret_store: Arc<FakeSecretStore>,
+    login_item: Arc<FakeLoginItem>,
+) -> (UiContext, Receiver<PollCommand>) {
+    let services = WatcherServices {
+        issue_source: Arc::new(issue_source),
+        secret_store,
+        notifier: Arc::new(FakeNotifier::default()),
+        launcher: Arc::new(FakeLauncher::default()),
+        desktop_launcher: Arc::new(FakeDesktopLauncher::default()),
+    };
+    let (poll_commands, poll_receiver) = mpsc::channel();
+    let context = UiContext {
+        paths: AppPaths {
+            config_dir: folder.to_path_buf(),
+            data_dir: folder.to_path_buf(),
+        },
+        services: services.clone(),
+        login_item,
+        watcher: Watcher::new(folder.to_path_buf(), settings, services),
+        poll_commands,
+        tray: None,
+        watch_status: WatchStatus::default(),
+        windows: HashMap::new(),
+    };
+    (context, poll_receiver)
 }

@@ -4,7 +4,7 @@ export const site = {
   repositoryUrl: "https://github.com/shibbirweb/bugbell",
   latestReleaseUrl: "https://github.com/shibbirweb/bugbell/releases/latest",
   licenseUrl: "https://github.com/shibbirweb/bugbell/blob/main/LICENSE.md",
-  slintUrl: "https://slint.dev",
+  gpuiKitUrl: "https://gpui-kit.com",
 };
 
 export function assetPath(path: string): string {

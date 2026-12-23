@@ -19,11 +19,6 @@ fn run_tray_app() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    match app::ui::run(configured_app) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("bugbell: {error}");
-            ExitCode::FAILURE
-        }
-    }
+    app::ui::run(configured_app);
+    ExitCode::SUCCESS
 }

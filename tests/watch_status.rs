@@ -74,3 +74,12 @@ fn paused_wins_over_errors_and_keeps_the_count() {
     assert_eq!(watch_status.tooltip(), "Bugbell: Paused");
     assert_eq!(watch_status.tray_title(), Some("3".to_string()));
 }
+
+#[test]
+fn review_issues_shows_the_new_count_only_when_issues_wait() {
+    let mut watch_status = WatchStatus::default();
+    assert_eq!(watch_status.review_label(), "Review issues");
+
+    watch_status.pending_count = 3;
+    assert_eq!(watch_status.review_label(), "Review issues (3 new)");
+}

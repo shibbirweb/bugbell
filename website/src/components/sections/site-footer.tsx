@@ -14,8 +14,8 @@ export function SiteFooter() {
           <a href={site.licenseUrl} className="hover:text-foreground">
             MIT license
           </a>
-          <a href={site.slintUrl} className="hover:text-foreground">
-            Made with Slint
+          <a href={site.gpuiKitUrl} className="hover:text-foreground">
+            Made with GPUI Kit
           </a>
           <a href={site.repositoryUrl} className="inline-flex items-center gap-1.5 hover:text-foreground">
             <GitHubMark className="size-3.5" />

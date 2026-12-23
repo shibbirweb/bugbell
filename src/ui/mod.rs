@@ -1,108 +1,99 @@
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use gpui_kit::{App, Global, QuitMode, WindowingRequest};
 
 use crate::actions::watch_status::WatchStatus;
-use crate::app::App;
 use crate::config::paths::AppPaths;
 use crate::jobs::check_assignments::{PollCommand, start_polling};
-use crate::models::issue::{Issue, IssueRecord};
+use crate::models::issue::Issue;
 use crate::services::login_item::LoginItem;
 use crate::services::watcher::{Watcher, WatcherServices};
 use crate::support::errors::AppError;
 use crate::ui::tray::Tray;
+use crate::ui::windows::{WindowKind, WindowSlot};
 
-pub mod handlers;
+pub mod theme;
 pub mod tray;
+pub mod windows;
 
-slint::include_modules!();
-
-/// Everything the UI thread owns. Tray menu events and poll results reach it through `invoke_from_event_loop`
-/// closures, which must be `Send`, so it lives in a thread local instead of being captured.
+/// Everything the UI thread owns, kept as a GPUI global so windows, menu clicks and poll results share it.
 pub struct UiContext {
     pub paths: AppPaths,
     pub services: WatcherServices,
     pub login_item: Arc<dyn LoginItem + Send + Sync>,
-    pub watcher: RefCell<Watcher>,
+    pub watcher: Watcher,
     pub poll_commands: Sender<PollCommand>,
-    pub settings_window: SettingsWindow,
-    pub issue_window: IssueWindow,
-    pub templates_window: TemplatesWindow,
-    pub tray: RefCell<Option<Tray>>,
-    pub watch_status: RefCell<WatchStatus>,
-    pub listed_issues: RefCell<Vec<(String, IssueRecord)>>,
-    pub shown_limit: Cell<usize>,
+    pub tray: Option<Tray>,
+    pub watch_status: WatchStatus,
+    pub windows: HashMap<WindowKind, WindowSlot>,
 }
 
-thread_local! {
-    static CONTEXT: RefCell<Option<Rc<UiContext>>> = const { RefCell::new(None) };
+impl Global for UiContext {}
+
+/// What other threads send to the UI thread.
+pub enum UiEvent {
+    PollFinished(Result<Vec<Issue>, AppError>),
+    MenuClicked(String),
 }
 
 /// Runs the tray app until Quit: no window opens by itself, except Settings when no token is saved yet.
-pub fn run(configured_app: App) -> Result<(), slint::PlatformError> {
-    let App {
+pub fn run(configured_app: crate::app::App) {
+    let crate::app::App {
         paths,
         watcher,
         services,
         login_item,
         startup_error,
     } = configured_app;
-    let settings_window = SettingsWindow::new()?;
-    let issue_window = IssueWindow::new()?;
-    let templates_window = TemplatesWindow::new()?;
+    let (event_sender, events) = async_channel::unbounded();
+    tray::forward_menu_events(event_sender.clone());
     let poll_commands = start_polling(
         services.issue_source.clone(),
         services.secret_store.clone(),
         watcher.settings().clone(),
-        |fetch_result| {
-            let _ = slint::invoke_from_event_loop(move || with_context(|context| context.apply_poll(fetch_result)));
+        move |fetch_result| {
+            let _ = event_sender.try_send(UiEvent::PollFinished(fetch_result));
         },
     );
-    let context = Rc::new(UiContext {
+    let context = UiContext {
         paths,
         services,
         login_item,
-        watcher: RefCell::new(watcher),
+        watcher,
         poll_commands,
-        settings_window,
-        issue_window,
-        templates_window,
-        tray: RefCell::new(None),
-        watch_status: RefCell::new(WatchStatus {
+        tray: None,
+        watch_status: WatchStatus {
             last_error: startup_error,
             ..WatchStatus::default()
-        }),
-        listed_issues: RefCell::new(Vec::new()),
-        shown_limit: Cell::new(0),
-    });
-    install(context);
-    tray::forward_menu_events();
-    // The macOS tray must be created on the main thread once the event loop runs.
-    slint::Timer::single_shot(Duration::from_millis(0), || with_context(|context| context.start()));
-
-    let run_result = slint::run_event_loop_until_quit();
-    with_context(|context| context.send_poll_command(PollCommand::Quit));
-    run_result
+        },
+        windows: HashMap::new(),
+    };
+    // Headless means no Dock icon and no app menu; windows still open.
+    gpui_kit::application()
+        .with_assets(gpui_kit::assets::Assets)
+        .with_quit_mode(QuitMode::Explicit)
+        .with_windowing(WindowingRequest::Headless)
+        .run(move |cx| {
+            install(context, cx);
+            receive_events(events, cx);
+            start(cx);
+        });
 }
 
-/// Keeps the UI context for this thread and wires the windows' callbacks to their handlers.
-pub fn install(context: Rc<UiContext>) {
-    CONTEXT.with(|cell| *cell.borrow_mut() = Some(context));
-    with_context(|context| {
-        handlers::settings::wire(context);
-        handlers::issues::wire(context);
-        handlers::templates::wire(context);
-    });
-}
-
-/// Runs `action` with the UI context. The `Rc` is cloned out first, so `action` may call `with_context` again.
-pub fn with_context(action: impl FnOnce(&UiContext)) {
-    let context = CONTEXT.with(|cell| cell.borrow().clone());
-    if let Some(context) = context {
-        action(&context);
-    }
+/// Sets GPUI up with the UI context and the keys every window shares.
+pub fn install(context: UiContext, cx: &mut App) {
+    gpui_kit::init(cx);
+    cx.set_global(context);
+    windows::bind_keys(cx);
+    // On macOS quitting ends the process inside the event loop, so nothing after it would run.
+    cx.on_app_quit(|cx| {
+        cx.global::<UiContext>().send_poll_command(PollCommand::Quit);
+        async {}
+    })
+    .detach();
 }
 
 pub fn unix_now() -> i64 {
@@ -112,37 +103,48 @@ pub fn unix_now() -> i64 {
         .unwrap_or(0)
 }
 
+fn receive_events(events: async_channel::Receiver<UiEvent>, cx: &mut App) {
+    cx.spawn(async move |cx| {
+        while let Ok(event) = events.recv().await {
+            cx.update(|cx| match event {
+                UiEvent::PollFinished(fetch_result) => cx.global_mut::<UiContext>().apply_poll(fetch_result),
+                UiEvent::MenuClicked(menu_id) => tray::handle_menu(&menu_id, cx),
+            });
+        }
+    })
+    .detach();
+}
+
+fn start(cx: &mut App) {
+    match Tray::build() {
+        Ok(tray) => cx.global_mut::<UiContext>().tray = Some(tray),
+        Err(message) => {
+            eprintln!("bugbell: cannot create the menu bar icon: {message}");
+            cx.quit();
+            return;
+        }
+    }
+    cx.global::<UiContext>().refresh_tray();
+    if !cx.global::<UiContext>().has_token() {
+        windows::settings::open(cx);
+    }
+}
+
 impl UiContext {
-    fn start(&self) {
-        match Tray::build() {
-            Ok(tray) => *self.tray.borrow_mut() = Some(tray),
-            Err(message) => {
-                eprintln!("bugbell: cannot create the menu bar icon: {message}");
-                let _ = slint::quit_event_loop();
-                return;
-            }
-        }
-        self.refresh_tray();
-        if !self.has_token() {
-            handlers::settings::open(self);
-        }
-    }
-
-    pub fn apply_poll(&self, fetch_result: Result<Vec<Issue>, AppError>) {
-        let outcome = self.watcher.borrow_mut().apply_poll(fetch_result, unix_now());
-        self.watch_status.borrow_mut().record_poll(outcome);
+    pub fn apply_poll(&mut self, fetch_result: Result<Vec<Issue>, AppError>) {
+        let outcome = self.watcher.apply_poll(fetch_result, unix_now());
+        self.watch_status.record_poll(outcome);
         self.refresh_tray();
     }
 
-    pub fn set_pending_count(&self, pending_count: usize) {
-        self.watch_status.borrow_mut().pending_count = pending_count;
+    pub fn set_pending_count(&mut self, pending_count: usize) {
+        self.watch_status.pending_count = pending_count;
         self.refresh_tray();
     }
 
-    pub fn toggle_pause(&self) {
-        let is_paused = !self.watch_status.borrow().is_paused;
-        self.watch_status.borrow_mut().is_paused = is_paused;
-        if is_paused {
+    pub fn toggle_pause(&mut self) {
+        self.watch_status.is_paused = !self.watch_status.is_paused;
+        if self.watch_status.is_paused {
             self.send_poll_command(PollCommand::Pause);
         } else {
             self.send_poll_command(PollCommand::Resume);
@@ -159,8 +161,8 @@ impl UiContext {
     }
 
     fn refresh_tray(&self) {
-        if let Some(tray) = self.tray.borrow().as_ref() {
-            tray.show_status(&self.watch_status.borrow());
+        if let Some(tray) = &self.tray {
+            tray.show_status(&self.watch_status);
         }
     }
 }

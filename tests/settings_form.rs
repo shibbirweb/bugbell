@@ -2,8 +2,8 @@ use std::fs;
 use std::path::PathBuf;
 
 use app::actions::settings_form::{
-    SettingsForm, form_from_settings, missing_repo_folders, open_claude_in_at, open_claude_in_index,
-    open_claude_in_labels, settings_from_form, token_to_save,
+    SettingsForm, form_from_settings, mapping_problem, missing_repo_folders, number_from_text, open_claude_in_at,
+    open_claude_in_index, open_claude_in_labels, settings_from_form, token_to_save,
 };
 use app::config::settings::{OpenClaudeIn, ProjectMapping, Settings};
 use app::support::errors::AppError;
@@ -198,4 +198,29 @@ fn a_new_form_keeps_the_terminal_default() {
         settings_from_form(&form).unwrap().open_claude_in,
         OpenClaudeIn::Terminal
     );
+}
+
+#[test]
+fn mapping_problem_names_the_first_bad_line_while_typing() {
+    assert_eq!(
+        mapping_problem("web-backend = /path/to/repo\n# a comment\n\napi = /path/to/api"),
+        None
+    );
+    assert_eq!(mapping_problem(""), None);
+    let problem = mapping_problem("web-backend = /path/to/repo\nno equals sign here").unwrap();
+    assert!(problem.starts_with("line 2:"), "{problem}");
+}
+
+#[test]
+fn a_number_field_takes_only_whole_numbers_in_its_range() {
+    assert_eq!(number_from_text("Check every", " 15 ", 1..=1440).unwrap(), 15);
+    assert_eq!(number_from_text("Check every", "1", 1..=1440).unwrap(), 1);
+    assert_eq!(number_from_text("Check every", "1440", 1..=1440).unwrap(), 1440);
+    for number_text in ["", "0", "1441", "1.5", "-3", "ten", "99999999999"] {
+        let error = number_from_text("Check every", number_text, 1..=1440).unwrap_err();
+        assert!(
+            error.to_string().contains("Check every") && error.to_string().contains("from 1 to 1440"),
+            "{error}"
+        );
+    }
 }

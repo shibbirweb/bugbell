@@ -240,8 +240,8 @@ Parallel runs (D21, D27): parts 3 and 4 may run at the same time after part 2, a
 - [x] Part 7e list paging (2026-12-19, merged into `main`)
 - [x] Part 7d UI polish (dropped 2026-12-23, not merged: the windows are rebuilt in GPUI instead, D47)
 - [x] Part 7f GPUI trial (2026-12-23, go; branch `part-7f` is never merged)
-- [x] Part 7g GPUI shell and Settings window (2026-12-23, on branch `gpui`, not merged; the rest of the hands-on check moves to part 7h, D51; the test job has not run at the head commit, see Handoff)
-- [ ] Part 7h GPUI Issue and Templates windows
+- [x] Part 7g GPUI shell and Settings window (2026-12-23, merged into `main` with 7h; the rest of the hands-on check is in part 9, D52)
+- [x] Part 7h GPUI Issue and Templates windows (2026-12-23, merged into `main`; the user's approval of the look is in part 9, D52)
 - [x] Part 8 release workflow (2026-12-18, merged into `main`)
 - [x] Part 8b README, license and diagram (2026-12-18, merged into `main`)
 - [x] Part 8c landing page (2026-12-18, merged into `main`)
@@ -313,9 +313,30 @@ Advisor (2026-12-19, written before compacting the advisor session):
 - Dropped: part 7d (UI polish, issue #15), on 2026-12-23 (D47). Branch `part-7d` (head `bb929ef`, CI green) stays on GitHub as a reference; never merge it.
 - Done: part 7f (GPUI trial, issue #17) on 2026-12-23 with a go (D50). Branch `part-7f` stays on GitHub and is never merged.
 - Done: part 7g (issue #18) on 2026-12-23, on branch `gpui`, not merged.
-- Next: part 7h (issue #19), on the same branch and worktree `worktrees/gpui`, started 2026-12-23. The user asked in advance for the two steps after it: merge `gpui` into `main` when 7h is done (full green CI, checked window images, no private names, no Slint left; no user test first, D52), then start part 9 (issue #9) alone, last, once CI on `main` is green. Part 9 ends with the user's full test; the first release is theirs to start.
+- Merged: parts 7g and 7h (GPUI, issues #18 and #19), squashed into one commit on 2026-12-23. Slint is gone from `main`.
+- Next: part 9 (issue #9) alone, last, in worktree `worktrees/part-9`, branch `part-9` from `main`, once CI on `main` is green (the user asked for it in advance). It ends with the user's full test (D52); the first release is theirs to start.
 - Standing user instructions: the user clicks through hands-on checks, guided one step at a time, and the session checks the saved files (D45); merge finished parts after their checks and CI; push `main` after merges; archive a part's session after its merge only when the user says so; remove merged worktrees; no local Rust builds (CI builds, `gh workflow run CI --ref <branch>` when GitHub has no Apple Silicon runner, never delete or force-push branches); scan for the private names in `private.local.md` before every push.
-- The user is running the CI build of `main` from `/tmp/bugbell-main/Bugbell.app`.
+
+Part 7h: (2026-12-23, done; no hands-on check, D52)
+- Done: steps 1 to 8. Branch `gpui`, head `1aacff2`, 5 commits on `3791b6f`, pushed, not merged. The Issue and Templates windows are rebuilt on GPUI, Slint is gone, and `git grep -i slint` finds nothing outside `docs/plan/`.
+- CI: run 51304283599 is green at the head. "fmt, clippy, test" ran on an Intel Mac (`macos-26-intel`), with 283 tests passed and the window images rendered; "build (macOS arm64)" ran on Apple Silicon (`macos-latest`) and passed on the second attempt, after the first got no runner. The full test suite also passed on Apple Silicon at `9902350` (run 51287291427); after that only three style values, `ci.yml` and the README changed. The arm64 build can still lose its runner: `gh run rerun <id> --failed` repeats only that job.
+- Look: all three windows checked by the session in light and dark mode on the CI images, against the approved Settings window. Issue and Templates windows: not yet approved by the user.
+- Open hands-on checks for part 9, with the user, on the CI app:
+  - Look, light and dark: the Issue window, the Templates window and the tray menu (new order, "Review issues (N new)", "Settings...").
+  - Tray: Review issues, Check now, Pause, Resume, Prompt templates, Settings, Quit; the count after Later or Ignore; a notification seen on screen.
+  - Settings: Return saves, Escape closes, Cancel, Tab through every field, Start at login (the user's choice), Remove token only if the user wants to enter it again.
+  - F7g08, cause still not known: press + once on one row and Save, then - once and Save, and compare `settings.json` after each. Headless tests of this pass (F7h02).
+  - Issue window: New and All assigned, Show more, arrow keys, choosing an action, typing and pasting in the prompt, a note, Return in the note, Start in terminal, Open in Claude Desktop, Copy prompt, Open in Sentry, Later, Ignore, the warning for an unmapped project, Tab order, Escape, and the smallest window size.
+  - Issue window left open: a check adds new issues and leaves the prompt being edited alone.
+  - Templates window: New template, Save, Return in the name, Reset to default, Delete, copying a variable and pasting it, the safety switch, the preview, Tab order, Escape, and the smallest window size; a saved template shows up in an open Issue window.
+  - Memory: idle at start, with a window open, and one minute after closing it.
+- Different from the Slint windows, on purpose: buttons act on the id of the shown issue or template (F7c03); an open Issue window follows checks, settings and templates; Show more keeps the prompt being edited; the footer shows Reset to default for built-in templates and Delete for the user's own, not both; the issue's link is the Open in Sentry button and no longer a line of text; status labels start with a capital letter; "Add template" is now "New template".
+- For part 9: a click on Review issues while the Issue window is open keeps its current view and lists the issues again. The website footer now names GPUI Kit, but the site is built only from `main`, so that change has not been built. The part 9 markers in the README are untouched.
+- Size: F7h05 (`.app` 15M). Memory not measured (D52).
+- User's files: not read or changed; Bugbell was not started. The downloads are in the session scratchpad only. No local Rust build, so no `target/` to clean.
+- Decisions: none new. Facts F7h01 to F7h05.
+- Files: `src/ui/windows/` (`issues.rs`, `templates.rs`, shared `sidebar.rs`, `badge.rs`, `status.rs`, `text_editor.rs`), `src/ui/{mod,tray}.rs`, `src/actions/describe_issue.rs`, `src/actions/{watch_status,reconcile_assignments}.rs`, `src/models/issue.rs`, `src/testing.rs`, `tests/{issue_window,templates_window,window_images,describe_issue}.rs`, `Cargo.toml`, `Cargo.lock`, `ci.yml`, `README.md`, `resources/readme/*.png`, `AGENTS.md`, `CHANGELOG.md`, `THIRD_PARTY_NOTICES.md`, `website/src/`; `build.rs` and `resources/ui/` removed. Plan: `facts.md`, this README; uncommitted for the advisor.
+- Open questions: none.
 
 Part 7g: (2026-12-23, done; hands-on check partly moved to part 7h, D51)
 - Done: steps 1 to 7, and step 8 as far as the user went. Branch `gpui`, head `3791b6f`, 7 commits on `1146b2c`, pushed, not merged. The app runs on GPUI: event loop, tray, background checks, theme and the Settings window. Review issues and Prompt templates open a small window that says they come next.

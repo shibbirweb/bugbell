@@ -8,7 +8,7 @@ Add a line under `## [Unreleased]` with every user-visible change, in `### Featu
 
 ### Features
 
-- Menu bar (tray) app for macOS with a native Slint UI, no Dock icon and an optional start at login.
+- Menu bar (tray) app for macOS with a native UI drawn with GPUI, no Dock icon and an optional start at login.
 - Double-clickable `Bugbell.app` with its own icon, signed ad hoc; start at login adds it to the macOS Login Items (macOS 13 or later).
 - Polls Sentry with your personal read-only token for unresolved issues assigned to you; the token lives only in the system keychain.
 - Notifies once for each newly assigned issue and shows the number of pending issues in the menu bar. The first check only records the issues already assigned, without notifying.
@@ -21,3 +21,7 @@ Add a line under `## [Unreleased]` with every user-visible change, in `### Featu
 - Open in Claude Desktop: start a new Claude Code session in Claude Desktop with the prompt filled in, next to Start in terminal, with an Open Claude in setting for the main button; the Issue window also has a New and an All assigned view, so issues assigned before the first check can be acted on, and a friendly message when a list is empty.
 - Prompt templates: edit the five built-in prompts (with Reset to default) or add your own, using placeholders such as `{link}`, `{repo}` and `{note}` filled from the issue; the safety check is added unless a template turns it off. The editor lists every placeholder with its meaning and its value for a sample issue, click to copy, above a live preview. Every template is in the Issue window's Action list, and the MCP server gains `list_templates` and accepts template ids in `get_prompt`.
 - The Issue window lists issues a page at a time, with a Show more button that says how many are left, and an Issues per load setting (5 to 100, default 10). Every check still reads all assigned issues from Sentry.
+- The Settings window has titled sections in light and dark, the Test connection result with an icon and colour, a wrong project line named while you type, and the reason in red when Save is refused. Return saves, Escape closes, and Tab moves through every field.
+- The Issue window shows each issue's level, events and affected users, a status badge in the All assigned view, and a warning when its project has no repository folder. The arrow keys move through the list, Return in the note starts Claude Code, Escape closes, and an open window follows new checks without touching the prompt you are editing.
+- The Prompt templates window marks each template as built in or custom, and shows the variables next to the live preview. Return in the name saves and Escape closes.
+- The menu bar menu says how many new issues wait next to Review issues.

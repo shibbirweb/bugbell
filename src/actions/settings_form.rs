@@ -1,3 +1,4 @@
+use std::ops::RangeInclusive;
 use std::path::PathBuf;
 
 use crate::config::settings::{
@@ -68,6 +69,27 @@ pub fn settings_from_form(form: &SettingsForm) -> Result<Settings, AppError> {
         issues_per_load: clamp_issues_per_load(u32::try_from(form.issues_per_load).unwrap_or(0)),
         projects,
     })
+}
+
+/// Reads a number field. Anything but a whole number in the range is refused, so a typing mistake is never saved as some
+/// other number.
+pub fn number_from_text(setting: &str, number_text: &str, range: RangeInclusive<i32>) -> Result<i32, AppError> {
+    number_text
+        .trim()
+        .parse::<i32>()
+        .ok()
+        .filter(|number| range.contains(number))
+        .ok_or_else(|| AppError::InvalidSetting {
+            setting: setting.to_string(),
+            message: format!("must be a whole number from {} to {}", range.start(), range.end()),
+        })
+}
+
+/// The first problem in the Projects lines, shown under the editor while the user types.
+pub fn mapping_problem(mapping_text: &str) -> Option<String> {
+    parse_project_mappings(mapping_text)
+        .err()
+        .map(|error| error.to_string())
 }
 
 /// The Open Claude in choices in the order the Settings window lists them.

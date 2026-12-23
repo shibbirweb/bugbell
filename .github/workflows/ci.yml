@@ -17,7 +17,8 @@ env:
 jobs:
   check:
     name: fmt, clippy, test
-    runs-on: macos-latest
+    # Intel: GitHub often has no arm64 Mac free, and nothing in the tests depends on the processor.
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v7
 
@@ -35,6 +36,17 @@ jobs:
 
       - name: cargo test
         run: cargo test
+
+      - name: Render the windows to images
+        run: cargo test --test window_images
+
+      - name: Upload the window images
+        uses: actions/upload-artifact@v7
+        with:
+          name: window-images
+          path: target/window-images
+          if-no-files-found: error
+          retention-days: 7
 
   build:
     name: build (macOS arm64)
