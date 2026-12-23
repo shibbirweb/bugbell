@@ -240,7 +240,7 @@ Parallel runs (D21, D27): parts 3 and 4 may run at the same time after part 2, a
 - [x] Part 7e list paging (2026-12-19, merged into `main`)
 - [x] Part 7d UI polish (dropped 2026-12-23, not merged: the windows are rebuilt in GPUI instead, D47)
 - [x] Part 7f GPUI trial (2026-12-23, go; branch `part-7f` is never merged)
-- [ ] Part 7g GPUI shell and Settings window
+- [x] Part 7g GPUI shell and Settings window (2026-12-23, on branch `gpui`, not merged; the rest of the hands-on check moves to part 7h, D51; the test job has not run at the head commit, see Handoff)
 - [ ] Part 7h GPUI Issue and Templates windows
 - [x] Part 8 release workflow (2026-12-18, merged into `main`)
 - [x] Part 8b README, license and diagram (2026-12-18, merged into `main`)
@@ -299,6 +299,7 @@ Parallel runs (D21, D27): parts 3 and 4 may run at the same time after part 2, a
 - D48 (2026-12-23): a trial (part 7f) comes before the switch, and the user decides on its results. Reason: GPUI draws on the GPU and may use more memory than the light app the user wants, it is before 1.0, and nobody has shown it working with `tray-icon` for this app.
 - D49 (2026-12-23): parts 7g and 7h share the branch `gpui`, one after the other, and it is merged into `main` once, after 7h. Reason: Slint and GPUI cannot share one event loop, and `main` must always hold a complete app; two parts keep each session short.
 - D50 (2026-12-23): go: Bugbell moves on with GPUI, so parts 7g and 7h run. The user's words, given in the advisor session and relayed to part 7f: "GPUI looks good". Reason: the look; the trial also showed that `tray-icon` works with GPUI, no full Xcode is needed, windows can be tested in CI, and idle memory is lower than with Slint (25.1M against 36.0M to 52.4M). Accepted cost to watch: an open window takes about 110M, peak 118.2M against 64.5M with Slint (F7f12).
+- D51 (2026-12-23): the rest of the hands-on check of part 7g happens once, on the complete app, at the end of part 7h. The user's words, given in the advisor session and relayed to part 7g: "complete the full app. then we will test". Reason: the user wants to test the finished app, not each part of it.
 
 ## Handoff
 
@@ -310,9 +311,24 @@ Advisor (2026-12-19, written before compacting the advisor session):
 - Merged: part 7e (list paging, issue #16), squashed into one commit on 2026-12-19.
 - Dropped: part 7d (UI polish, issue #15), on 2026-12-23 (D47). Branch `part-7d` (head `bb929ef`, CI green) stays on GitHub as a reference; never merge it.
 - Done: part 7f (GPUI trial, issue #17) on 2026-12-23 with a go (D50). Branch `part-7f` stays on GitHub and is never merged.
-- Next: part 7g (issue #18), then 7h (issue #19), both in worktree `worktrees/gpui`, branch `gpui` from `main`, then the merge. Part 9 (final check, issue #9) runs alone, last.
+- Done: part 7g (issue #18) on 2026-12-23, on branch `gpui`, not merged.
+- Next: part 7h (issue #19), on the same branch and worktree `worktrees/gpui`, started 2026-12-23. The user asked in advance for the two steps after it: merge `gpui` into `main` when 7h is done (green CI, their approval of the look in the full test, no private names, no Slint left), then start part 9 (issue #9) alone, last, once CI on `main` is green.
 - Standing user instructions: the user clicks through hands-on checks, guided one step at a time, and the session checks the saved files (D45); merge finished parts after their checks and CI; push `main` after merges; archive a part's session after its merge only when the user says so; remove merged worktrees; no local Rust builds (CI builds, `gh workflow run CI --ref <branch>` when GitHub has no Apple Silicon runner, never delete or force-push branches); scan for the private names in `private.local.md` before every push.
 - The user is running the CI build of `main` from `/tmp/bugbell-main/Bugbell.app`.
+
+Part 7g: (2026-12-23, done; hands-on check partly moved to part 7h, D51)
+- Done: steps 1 to 7, and step 8 as far as the user went. Branch `gpui`, head `3791b6f`, 7 commits on `1146b2c`, pushed, not merged. The app runs on GPUI: event loop, tray, background checks, theme and the Settings window. Review issues and Prompt templates open a small window that says they come next.
+- CI: not green at the head commit, only because GitHub had no Mac runner for its jobs. Last full test run: `a60c4be` (run 51249352696), 248 tests passed, fmt and clippy clean, app built. Since then only `tests/settings_window.rs` and `ci.yml` changed, no file in `src/`. Not run at `3791b6f`: the jobs "fmt, clippy, test" (which now also renders the window images) and "build (macOS arm64)". Never compiled or run anywhere: the tests `a_step_button_changes_only_its_own_row`, `numbers_lowered_with_the_minus_button_are_saved` and `numbers_of_a_thousand_and_more_are_saved`. Run 51271837980 was started at the head for part 7h to read first.
+- Hands-on, passed (F7g04, F7g06): only the bell at start, no window, no Dock icon; the look of Settings in dark and in light mode; following the system's switch; typing, pasting, the red project line, Tab out of the editor, Escape; an open window coming to the front; Test connection (answered "loogs good", not said separately).
+- Open for part 7h, with the user on the complete app: Pause, Resume and Check now; the notification seen on screen (3 new issues were found at 12:03, the user was asked but did not answer); Return saving; Tab through every field; Cancel; Remove token; Start at login (the user's choice); Quit from the menu (the session ended the app itself); idle memory one minute after closing on the final build.
+- Open finding, repeat it with the user (F7g08): press + once on one row and Save, then - once and Save, and compare `settings.json` after each. One save changed three rows, and a later "all worked" did not reach the file. Cause not known.
+- For part 7h: a new window is a file in `src/ui/windows/` that calls `show(...)` in `windows/mod.rs` (one window per kind, Escape and Cmd+W through `WINDOW_CONTEXT` and `CloseWindow`); state is the GPUI global `UiContext` in `src/ui/mod.rs`; call `UiContext::set_pending_count` after an issue changes status, as the Slint window did; colours and spacing are in `src/ui/theme.rs` (gold accent, `sidebar` behind `group_box` cards). To let Tab leave a `Textarea`, wrap it in a `capture_action` for `IndentInline` and `OutdentInline`, as `settings.rs` does. In a test, read what Return did in a later step: its event arrives after the step ends.
+- For part 7h: the old Slint Issue and Templates windows sit in `src/ui/slint_windows/`, used only by `tests/issue_window.rs` and `tests/templates_window.rs`; delete `coming_next.rs` with them. `tests/window_images.rs` renders windows to PNG in CI (F7g02) and can make the README screenshots.
+- Size and memory: F7g03 (binary 15.5 MB, `.app` 15M), F7g07 (36M to 38M idle after use, peak 134.7M; 14.1M at start, F7g04).
+- User's files: `settings.json` was restored from the backup and is equal to it; `state.json` has the app's own polls. The Bugbell this session started is stopped; none is running.
+- Decisions: D51. Choice made here: the accent is the logo's gold, not its red, so Save never looks like an error; the user approved the look.
+- Files: `src/ui/` (`mod.rs`, `tray.rs`, `theme.rs`, `windows/`, `slint_windows/`), `src/main.rs`, `src/testing.rs`, `src/actions/settings_form.rs`, `tests/{settings_window,window_images,settings_form,issue_window,templates_window}.rs`, `Cargo.toml`, `Cargo.lock`, `ci.yml`, `AGENTS.md`, `CHANGELOG.md`, `resources/ui/`. Plan: `facts.md` (F7g01 to F7g08), this README; uncommitted for the advisor. No local Rust build, so no `target/` to clean.
+- Open questions: none.
 
 Part 7f: (2026-12-23, done: go, D50)
 - Done: steps 1 to 6 and 8. Trial binary `gpui-trial` on branch `part-7f` (head `0c36d29`, pushed, not merged, CI green in run 51190858315). Results in F7f01 to F7f13. Step 7 is partly proven: the menu, open, close, reopen and Quit worked (F7f11).
