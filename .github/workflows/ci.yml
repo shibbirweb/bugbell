@@ -34,13 +34,18 @@ jobs:
       - name: cargo clippy
         run: cargo clippy --all-targets -- -D warnings
 
+      # Mac runners are scarce, so one run shows every failed test, and the images too.
       - name: cargo test
-        run: cargo test
+        id: tests
+        run: cargo test --no-fail-fast
 
       - name: Render the windows to images
+        id: images
+        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
         run: cargo test --test window_images
 
       - name: Upload the window images
+        if: ${{ !cancelled() && steps.images.outcome == 'success' }}
         uses: actions/upload-artifact@v7
         with:
           name: window-images
