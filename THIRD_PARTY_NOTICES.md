@@ -3,19 +3,48 @@
 Bugbell itself is MIT licensed (see `LICENSE.md`). It is built with the libraries below, each under its own
 license.
 
-## Slint
+## GPUI and GPUI Kit
 
-The user interface is made with [Slint](https://slint.dev), copyright SixtyFPS GmbH. Slint is offered under
-`GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0`. Bugbell uses it under the
-**Slint Royalty-free Desktop, Mobile, and Web Applications License 2.0**, which allows Slint inside a desktop app
-on condition of attribution. Bugbell meets that condition with the "Made with Slint" badge on its public pages:
-the README, which is also where the release downloads are linked, and the diagram page.
+The user interface is made with [GPUI](https://www.gpui.rs), created by Zed Industries, through
+[GPUI Kit](https://gpui-kit.com). Both are under the Apache License 2.0; the full text ships with each crate
+(`LICENSE-APACHE`) and is published at https://www.apache.org/licenses/LICENSE-2.0.
 
-[![Made with Slint](https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-whitebg.png)](https://slint.dev)
+## Lucide icons
 
-Bugbell does not expose Slint's APIs and is not for embedded systems. The full license text ships with the
-`slint` crate (`LICENSES/LicenseRef-Slint-Royalty-free-2.0.md`) and is published at
-https://github.com/slint-ui/slint/blob/master/LICENSES/LicenseRef-Slint-Royalty-free-2.0.md.
+GPUI Kit bundles icons from [Lucide](https://lucide.dev), some of them derived from
+[Feather](https://feathericons.com), and Bugbell shows some of them. They are under the ISC License and the MIT License.
+
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby
+granted, provided that the above copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+THIS SOFTWARE.
+
+The MIT License (MIT), for the icons derived from Feather, such as external-link, info, minus and plus
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+Bugbell bundles no fonts: it uses the system's own.
 
 ## Direct dependencies
 
@@ -24,8 +53,8 @@ depends on, come with its source on crates.io.
 
 | Crate | Version | License |
 |---|---|---|
-| `slint` | 1.19.1 | GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0 (used under Royalty-free 2.0) |
-| `slint-build` (build only) | 1.19.1 | GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0 (used under Royalty-free 2.0) |
+| `gpui-kit` | 1.1.0 | Apache-2.0 |
+| `async-channel` | 2.5.0 | Apache-2.0 OR MIT |
 | `tray-icon` | 0.28.0 | MIT OR Apache-2.0 |
 | `notify-rust` | 4.19.0 | MIT OR Apache-2.0 |
 | `keyring` | 4.2.0 | MIT OR Apache-2.0 |
@@ -33,7 +62,10 @@ depends on, come with its source on crates.io.
 | `serde_json` | 1.0.157 | MIT OR Apache-2.0 |
 | `directories` | 6.0.0 | MIT OR Apache-2.0 |
 | `ureq` | 3.6.0 | MIT OR Apache-2.0 |
-| `arboard` | 3.7.0 | MIT OR Apache-2.0 |
 | `image` | 0.25.10 | MIT OR Apache-2.0 |
+| `rmcp` | 3.16.0 | Apache-2.0 |
+| `tokio` | 1.54.2 | MIT |
+| `schemars` | 1.2.3 | MIT |
+| `auto-launch` | 0.6.1 | MIT |
 
 <!-- part 9: re-check this table against the final Cargo.lock -->

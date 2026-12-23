@@ -15,7 +15,6 @@ use crate::support::errors::AppError;
 use crate::ui::tray::Tray;
 use crate::ui::windows::{WindowKind, WindowSlot};
 
-pub mod slint_windows;
 pub mod theme;
 pub mod tray;
 pub mod windows;

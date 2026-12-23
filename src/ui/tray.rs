@@ -7,7 +7,7 @@ use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
 use crate::actions::watch_status::WatchStatus;
 use crate::jobs::check_assignments::PollCommand;
-use crate::ui::windows::{self, WindowKind};
+use crate::ui::windows;
 use crate::ui::{UiContext, UiEvent};
 
 const MENU_STATUS: &str = "status";
@@ -22,6 +22,7 @@ const MENU_QUIT: &str = "quit";
 pub struct Tray {
     icon: TrayIcon,
     status_item: MenuItem,
+    review_item: MenuItem,
     check_now_item: MenuItem,
     pause_item: MenuItem,
 }
@@ -32,7 +33,7 @@ impl Tray {
         let review_item = MenuItem::with_id(MENU_REVIEW, "Review issues", true, None);
         let check_now_item = MenuItem::with_id(MENU_CHECK_NOW, "Check now", true, None);
         let pause_item = MenuItem::with_id(MENU_PAUSE, "Pause", true, None);
-        let settings_item = MenuItem::with_id(MENU_SETTINGS, "Settings", true, None);
+        let settings_item = MenuItem::with_id(MENU_SETTINGS, "Settings...", true, None);
         let templates_item = MenuItem::with_id(MENU_TEMPLATES, "Prompt templates...", true, None);
         let quit_item = MenuItem::with_id(MENU_QUIT, "Quit Bugbell", true, None);
         let menu = Menu::new();
@@ -43,8 +44,9 @@ impl Tray {
             &check_now_item,
             &pause_item,
             &PredefinedMenuItem::separator(),
-            &settings_item,
             &templates_item,
+            &settings_item,
+            &PredefinedMenuItem::separator(),
             &quit_item,
         ])
         .map_err(|error| error.to_string())?;
@@ -57,6 +59,7 @@ impl Tray {
         Ok(Tray {
             icon,
             status_item,
+            review_item,
             check_now_item,
             pause_item,
         })
@@ -64,6 +67,7 @@ impl Tray {
 
     pub fn show_status(&self, watch_status: &WatchStatus) {
         self.status_item.set_text(watch_status.status_line());
+        self.review_item.set_text(watch_status.review_label());
         self.check_now_item.set_enabled(!watch_status.is_paused);
         if watch_status.is_paused {
             self.pause_item.set_text("Resume");
@@ -84,11 +88,11 @@ pub fn forward_menu_events(event_sender: Sender<UiEvent>) {
 
 pub fn handle_menu(menu_id: &str, cx: &mut App) {
     match menu_id {
-        MENU_REVIEW => windows::coming_next::open(WindowKind::Issues, cx),
+        MENU_REVIEW => windows::issues::open(cx),
         MENU_CHECK_NOW => cx.global::<UiContext>().send_poll_command(PollCommand::CheckNow),
         MENU_PAUSE => cx.global_mut::<UiContext>().toggle_pause(),
         MENU_SETTINGS => windows::settings::open(cx),
-        MENU_TEMPLATES => windows::coming_next::open(WindowKind::Templates, cx),
+        MENU_TEMPLATES => windows::templates::open(cx),
         MENU_QUIT => cx.quit(),
         _ => {}
     }

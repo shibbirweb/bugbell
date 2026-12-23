@@ -1,20 +1,13 @@
 use std::ops::RangeInclusive;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{
-    IndentInline, Input, InputEvent, InputState, NumberInput, OutdentInline, Textarea, TextareaState,
-};
+use gpui_kit::component::input::{Input, InputEvent, InputState, NumberInput, TextareaState};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::select::{Select, SelectState};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, IndexPath, Sizable as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, IndexPath, h_flex, v_flex};
 use gpui_kit::prelude::*;
-use gpui_kit::{
-    AnyElement, App, Context, Div, Entity, FocusHandle, FontWeight, Hsla, Role, SharedString, Subscription,
-    TestSupportExt as _, Window, div, px, relative, size,
-};
+use gpui_kit::{App, Context, Div, Entity, FocusHandle, FontWeight, Subscription, Window, div, px, relative, size};
 
 use crate::actions::check_connection::{check_connection, connection_message};
 use crate::actions::settings_form::{
@@ -26,7 +19,9 @@ use crate::jobs::check_assignments::PollCommand;
 use crate::support::errors::AppError;
 use crate::ui::UiContext;
 use crate::ui::theme::{SPACE_L, SPACE_M, SPACE_S, SPACE_XL};
-use crate::ui::windows::{CloseWindow, WINDOW_CONTEXT, WindowKind, coming_next, show};
+use crate::ui::windows::status::{Status, Tone};
+use crate::ui::windows::text_editor::text_editor;
+use crate::ui::windows::{CloseWindow, WINDOW_CONTEXT, WindowKind, show, templates};
 
 const POLL_MINUTES: RangeInclusive<i32> = 1..=1440;
 const SNOOZE_MINUTES: RangeInclusive<i32> = 1..=10080;
@@ -51,20 +46,6 @@ pub struct SettingsWindow {
     connection_status: Option<Status>,
     save_status: Option<Status>,
     _subscriptions: Vec<Subscription>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Status {
-    tone: Tone,
-    message: SharedString,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Tone {
-    Neutral,
-    Success,
-    Warning,
-    Error,
 }
 
 pub fn open(cx: &mut App) {
@@ -383,7 +364,7 @@ impl SettingsWindow {
                 h_flex().child(
                     Button::new("prompt-templates")
                         .label("Prompt templates...")
-                        .on_click(|_, _, cx| coming_next::open(WindowKind::Templates, cx)),
+                        .on_click(|_, _, cx| templates::open(cx)),
                 ),
             ))
     }
@@ -409,27 +390,7 @@ impl SettingsWindow {
                             .child("web-backend = /path/to/repo"),
                     ),
             )
-            .child(
-                // The editor would type a tab character, so Tab is taken before it gets there.
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .capture_action(|_: &IndentInline, window, cx| {
-                        window.focus_next(cx);
-                        cx.stop_propagation();
-                    })
-                    .capture_action(|_: &OutdentInline, window, cx| {
-                        window.focus_prev(cx);
-                        cx.stop_propagation();
-                    })
-                    .child(
-                        Textarea::new(&self.mapping_text)
-                            .aria_label("Projects")
-                            .h(relative(1.))
-                            .font_family(cx.theme().mono_font_family.clone())
-                            .text_size(cx.theme().mono_font_size),
-                    ),
-            )
+            .child(text_editor(&self.mapping_text, "Projects", cx))
             .children(problem)
     }
 
@@ -507,37 +468,6 @@ impl Render for SettingsWindow {
                     ),
             )
             .child(self.render_footer(cx))
-    }
-}
-
-impl Status {
-    fn new(tone: Tone, message: impl Into<SharedString>) -> Status {
-        Status {
-            tone,
-            message: message.into(),
-        }
-    }
-
-    fn render(&self, status_id: &'static str, cx: &App) -> AnyElement {
-        let (icon_name, color): (IconName, Hsla) = match self.tone {
-            Tone::Neutral => (IconName::Info, cx.theme().muted_foreground),
-            Tone::Success => (IconName::CircleCheck, cx.theme().success),
-            Tone::Warning => (IconName::TriangleAlert, cx.theme().warning),
-            Tone::Error => (IconName::CircleX, cx.theme().danger),
-        };
-        h_flex()
-            .id(status_id)
-            .test_support()
-            .role(Role::Status)
-            .aria_label(self.message.clone())
-            .w_full()
-            .items_start()
-            .gap(px(6.))
-            .text_sm()
-            .text_color(color)
-            .child(Icon::new(icon_name).small().flex_shrink_0().mt(px(4.)))
-            .child(div().flex_1().min_w_0().child(self.message.clone()))
-            .into_any_element()
     }
 }
 

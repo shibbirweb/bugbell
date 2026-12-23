@@ -79,14 +79,14 @@ added.
 
 The prompts come from templates you can change in **Prompt templates...** (in the menu bar menu and in Settings). The
 five actions above are built-in templates: edit them, and **Reset to default** brings back the text Bugbell shipped
-with. **Add template** makes your own, which you can rename, edit and delete. Every template shows up in the Issue
+with. **New template** makes your own, which you can rename, edit and delete. Every template shows up in the Issue
 window's Action list, built-ins first, and works with Start in terminal, Open in Claude Desktop and Copy prompt. Later
 and Ignore stay buttons.
 
 A template is plain text with placeholders that Bugbell fills from the issue. A value Sentry did not send is left
 empty, and a name in braces that is not a placeholder is sent as written (the editor lists it under the text). The
 editor's variables panel lists every placeholder with what it means and its value for a sample issue; click one to
-copy it. Below it, the preview shows the whole prompt for that sample issue.
+copy it. Next to it, the preview shows the whole prompt for that sample issue.
 
 | Placeholder | Filled with |
 |---|---|
@@ -165,7 +165,8 @@ Paste it into Bugbell's Settings. It is stored only in the system keychain (serv
 
 ### Settings
 
-Bugbell opens Settings on first launch. Later, choose **Settings** from the menu bar.
+Bugbell opens Settings on first launch. Later, choose **Settings...** from the menu bar. Return saves,
+Escape closes without saving, and the reason a Save was refused shows in red next to the buttons.
 
 | Field | Meaning |
 |---|---|
@@ -194,12 +195,12 @@ web-frontend = /path/to/web-frontend
 | Item | What it does |
 |---|---|
 | Status line | "Watching, 2 new", "Paused", "Set up in Settings" or the last error |
-| Review issues | Opens the Issue window with the new issues; **All assigned** shows every issue assigned to you |
+| Review issues | Says how many issues are new and opens the Issue window with them; **All assigned** shows every issue assigned to you |
 | Check now | Checks Sentry right away |
 | Pause or Resume | Pause stops all checks until you resume |
-| Settings | Opens Settings |
 | Prompt templates... | Opens the template editor |
-| Quit | Quits Bugbell |
+| Settings... | Opens Settings |
+| Quit Bugbell | Quits Bugbell |
 
 ## Use it from Claude Code (MCP)
 
@@ -306,6 +307,4 @@ Bugbell is open source under the [MIT license](LICENSE.md). Third-party licenses
 
 Bugbell is not affiliated with Sentry or Anthropic.
 
-The user interface is made with [Slint](https://slint.dev), used under the Slint Royalty-free license.
-
-<a href="https://slint.dev"><img src="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-whitebg.png" alt="Made with Slint" height="60"></a>
+The user interface is made with [GPUI Kit](https://gpui-kit.com), under the Apache License 2.0.

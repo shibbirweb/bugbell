@@ -159,3 +159,23 @@ fn notifications_follow_fetch_order_and_duplicates_notify_once() {
     assert_eq!(outcome.to_notify, vec![sample_issue("3"), sample_issue("1")]);
     assert_eq!(outcome.state.issues.len(), 2);
 }
+
+#[test]
+fn records_keep_the_level_and_counts_sentry_reported_and_follow_them() {
+    let first = reconcile(AppState::default(), &[sample_issue("1")], 500);
+    let record = &first.state.issues["1"];
+    assert_eq!(record.level.as_deref(), Some("error"));
+    assert_eq!(record.event_count, Some(3));
+    assert_eq!(record.user_count, Some(1));
+
+    let mut busier_issue = sample_issue("1");
+    busier_issue.level = Some("fatal".to_string());
+    busier_issue.count = Some(40);
+    busier_issue.user_count = Some(7);
+    let second = reconcile(first.state, &[busier_issue], 600);
+    let record = &second.state.issues["1"];
+    assert_eq!(record.level.as_deref(), Some("fatal"));
+    assert_eq!(record.event_count, Some(40));
+    assert_eq!(record.user_count, Some(7));
+    assert_eq!(record.status, IssueStatus::Handled);
+}

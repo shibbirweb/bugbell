@@ -5,8 +5,13 @@ use gpui_kit::{
 
 use crate::ui::{UiContext, theme};
 
-pub mod coming_next;
+mod badge;
+pub mod issues;
 pub mod settings;
+mod sidebar;
+mod status;
+pub mod templates;
+mod text_editor;
 
 /// The key context every window's outer element sets, so Escape reaches it from any control.
 const WINDOW_CONTEXT: &str = "BugbellWindow";
@@ -43,6 +48,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("escape", CloseWindow, Some(WINDOW_CONTEXT)),
         KeyBinding::new(close_shortcut, CloseWindow, Some(WINDOW_CONTEXT)),
     ]);
+    sidebar::bind_keys(cx);
 }
 
 /// Brings the window of this kind to the front, or opens it when there is none.

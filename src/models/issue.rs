@@ -36,13 +36,13 @@ pub enum IssueStatus {
 }
 
 impl IssueStatus {
-    /// The short label the Issue window shows next to an issue in the All assigned view.
+    /// What the Issue window's status badge says.
     pub fn label(self) -> &'static str {
         match self {
-            IssueStatus::Pending => "new",
-            IssueStatus::Snoozed => "snoozed",
-            IssueStatus::Ignored => "ignored",
-            IssueStatus::Handled => "handled",
+            IssueStatus::Pending => "New",
+            IssueStatus::Snoozed => "Snoozed",
+            IssueStatus::Ignored => "Ignored",
+            IssueStatus::Handled => "Handled",
         }
     }
 }
@@ -58,6 +58,12 @@ pub struct IssueRecord {
     pub status: IssueStatus,
     pub snooze_until: Option<i64>,
     pub first_seen_by_app: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub level: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub event_count: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user_count: Option<u64>,
 }
 
 /// The contents of `state.json`: every assigned issue the app knows, keyed by Sentry issue id.

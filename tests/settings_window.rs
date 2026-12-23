@@ -6,8 +6,7 @@ use app::config::settings::{OpenClaudeIn, ProjectMapping, Settings};
 use app::jobs::check_assignments::PollCommand;
 use app::support::errors::AppError;
 use app::testing::{FakeIssueSource, FakeLoginItem, FakeSecretStore, TempDir, sample_issue, ui_context};
-use app::ui::windows::{self, WindowKind};
-use app::ui::{UiContext, install};
+use app::ui::{UiContext, install, windows};
 use gpui_kit::test::{TestEventExt as _, TestQueryExt as _, TestWindowExt as _};
 use gpui_kit::{AnyWindowHandle, App, AppContext as _, ClipboardItem, MouseButton, TestAppContext, Window};
 
@@ -357,8 +356,8 @@ fn there_is_one_window_of_each_kind(cx: &mut TestAppContext) {
     });
     cx.update(|cx| {
         windows::settings::open(cx);
-        windows::coming_next::open(WindowKind::Templates, cx);
-        windows::coming_next::open(WindowKind::Templates, cx);
+        windows::templates::open(cx);
+        windows::templates::open(cx);
     });
     cx.run_until_parked();
     assert_eq!(cx.windows().len(), 2);
