@@ -219,6 +219,7 @@ Keychain entry: service `bugbell`, account `sentry-token`.
 | 7g | #18 | `part-07g-gpui-shell-and-settings.md` | App shell, tray wiring, theme and Settings window on GPUI, on branch `gpui` (D49) |
 | 7h | #19 | `part-07h-gpui-issues-and-templates.md` | Issue and Templates windows on GPUI, Slint removed, README screenshots; the branch is then merged (D49) |
 | 7i | #20 | `part-07i-assignee-and-resolved.md` | Assignee, Sentry status, Everyone and Resolved views, assignee filter, clearer badges; on branch `part-9`, before the full test (D54, D55) |
+| 7j | #21 | `part-07j-event-variables.md` | Prompt variables from the latest event: stack trace, environment, release, breadcrumbs and more; on branch `part-9`, after 7i (D56) |
 | 8 | #8 | `part-08-release-workflow.md` | Release workflow (D23): automatic version bump, CHANGELOG section as release notes, macOS arm64 and Intel zips; Windows and Linux jobs written but off |
 | 8b | #9 | `part-08b-readme-and-diagram.md` | README with logo header, LICENSE.md, THIRD_PARTY_NOTICES.md, logo SVGs, interactive diagram page and static SVG, Pages workflow (D27) |
 | 8c | #12 | `part-08c-landing-page.md` | Next.js static landing page in `website/` with shadcn/ui, Magic UI and Motion, deployed to GitHub Pages with the diagram at `/diagram/` (D28) |
@@ -244,6 +245,7 @@ Parallel runs (D21, D27): parts 3 and 4 may run at the same time after part 2, a
 - [x] Part 7g GPUI shell and Settings window (2026-12-23, merged into `main` with 7h; the rest of the hands-on check is in part 9, D52)
 - [x] Part 7h GPUI Issue and Templates windows (2026-12-23, merged into `main`; the user's approval of the look is in part 9, D52)
 - [ ] Part 7i assignee, resolved issues and clearer badges
+- [ ] Part 7j stack trace and event variables
 - [x] Part 8 release workflow (2026-12-18, merged into `main`)
 - [x] Part 8b README, license and diagram (2026-12-18, merged into `main`)
 - [x] Part 8c landing page (2026-12-18, merged into `main`)
@@ -306,6 +308,7 @@ Parallel runs (D21, D27): parts 3 and 4 may run at the same time after part 2, a
 - D53 (2026-12-23): only the arm64 build uses the arm64 runner `macos-latest`. The x86_64 build and the universal bundle run on `macos-26-intel`, in the Release workflow and in CI, and CI now builds both Macs with the same targets as a release. Reason: GitHub often has no arm64 Mac free (F7h03), and the x86_64 release build had never been compiled anywhere. When GitHub retires the Intel images, move them back to `macos-latest` (F801).
 - D54 (2026-12-23): the Issue window shows the assignee and the Sentry status, gets a Resolved view (the user's own resolved issues) and lists everyone's unresolved issues in the mapped projects, with a filter by assignee. Notifications and the background check stay for the user's own issues only. Reason: the user asked during the full test to see who is assigned and whether an issue is resolved, chose "Add a Resolved tab" and "Everyone's", and added "also want filter option by assigned user" and "how many times issue occured, last seen, first seen etc i want".
 - D55 (2026-12-23): "Handled" becomes "Opened" (Claude was opened for the issue) and "Seen" (already assigned at the first check). Reason: the user asked what Handled means; it reads like resolved, and it also marked issues nobody had touched. The user chose "Opened and Seen".
+- D56 (2026-12-23): prompt templates get variables from the issue's latest event (stack trace, exception, environment, release, tags, request, breadcrumbs), loaded only when a template uses them, without local variables or data about the affected user, and marked as data so that text in an error cannot act as instructions. Reason: the user asked for a variable for the stack trace "etc.", before the full test; which others to add was the advisor's choice.
 
 ## Handoff
 
@@ -320,7 +323,7 @@ Advisor (2026-12-19, written before compacting the advisor session):
 - Done: part 7g (issue #18) on 2026-12-23, on branch `gpui`, not merged.
 - Merged: parts 7g and 7h (GPUI, issues #18 and #19), squashed into one commit on 2026-12-23. Slint is gone from `main`.
 - In progress: part 9 (issue #9), branch `part-9`, head `b7b56e4`, CI green. Its full test is paused at step 1 for part 7i.
-- Next: part 7i (issue #20) in worktree `worktrees/part-9` on the same branch `part-9`. Then the part 9 session runs the full test from step 1 on the new build, and the advisor merges `part-9` into `main` when it passes (the user asked for that in advance). The first release is the user's to start.
+- Next: part 7i (issue #20), running since 2026-12-23, then part 7j (issue #21), both in worktree `worktrees/part-9` on the same branch `part-9`. Then the part 9 session runs the full test from step 1 on the new build, and the advisor merges `part-9` into `main` when it passes (the user asked for that in advance). The first release is the user's to start.
 - Standing user instructions: the user clicks through hands-on checks, guided one step at a time, and the session checks the saved files (D45); merge finished parts after their checks and CI; push `main` after merges; archive a part's session after its merge only when the user says so; remove merged worktrees; no local Rust builds (CI builds, `gh workflow run CI --ref <branch>` when GitHub has no Apple Silicon runner, never delete or force-push branches); scan for the private names in `private.local.md` before every push.
 
 Part 9: (2026-12-23, not done: steps 1 to 4 done; the full test is paused at its step 1)
