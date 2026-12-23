@@ -917,6 +917,7 @@ dependencies = [
  "tokio",
  "tray-icon",
  "ureq",
+ "wgpu",
  "windows-registry",
  "zbus 5.19.0",
 ]

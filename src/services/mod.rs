@@ -1,4 +1,6 @@
 pub mod claude_desktop;
+#[cfg(target_os = "linux")]
+pub mod graphics;
 pub mod keychain;
 pub mod login_item;
 #[cfg(target_os = "macos")]
