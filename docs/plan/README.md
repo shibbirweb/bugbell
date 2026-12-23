@@ -367,6 +367,13 @@ Part 9: (2026-12-23, not done: steps 1 to 4 done; the full test is paused at its
      - First seen and Last seen: hold the pointer over them for the full date and time, in local time.
      - After Everyone and Resolved were used, Check now changes neither the count nor sends a notification for them, and `state.json` holds no other person's name.
      - Start in terminal for someone else's issue, only if the user wants it: it shows Opened, and `opened_elsewhere` in `state.json` has its id.
+     From part 7j, at the same step:
+     - A template with every event variable on a real issue: the stack trace starts with the failing frame, the values match Sentry, and no local variables, user, cookies, headers, body or query strings are in the prompt.
+     - Type in the prompt while it says "Loading event details...": the text stays.
+     - Refresh after a change in Sentry: header, row and the time beside the button change, an edited prompt stays, Bugbell's badge and the count stay.
+     - Priority on the rows and in the header is the one Sentry shows; an issue without one shows nothing.
+     - Open replay on an issue with a replay opens that recording on the user's Sentry site (F7j02), and on one without says "No replay for the latest event."
+     - `get_prompt` over MCP with such a template gives the event's values.
      From part 7k, at the same step:
      - One real issue side by side with its page on the Sentry site: overview numbers, both charts, every exception and frame, breadcrumbs, request, user, tags, contexts and activity say the same. Note what the site shows and Bugbell does not.
      - The spread of the tags, the attachments and the suspect commits load with the present token (F7k01, F7k02 are not tried on the real Sentry); what it may not read is named in one line at the end.
