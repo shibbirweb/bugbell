@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use gpui_kit::{App, Global, QuitMode, WindowingRequest};
+use gpui_kit::{App, Global, QuitMode};
 
 use crate::actions::describe_issue::clock_time;
 use crate::actions::watch_status::WatchStatus;
@@ -32,6 +32,8 @@ pub struct UiContext {
     pub watcher: Watcher,
     pub poll_commands: Sender<PollCommand>,
     pub tray: Option<Tray>,
+    /// The desktop shows no tray icon, so the windows are all there is.
+    pub has_no_tray: bool,
     pub watch_status: WatchStatus,
     pub windows: HashMap<WindowKind, WindowSlot>,
     /// What the user clicked in a notification, until the Issue window shows it.
@@ -75,6 +77,7 @@ pub fn run(configured_app: crate::app::App) {
         watcher,
         poll_commands,
         tray: None,
+        has_no_tray: false,
         watch_status: WatchStatus {
             last_error: startup_error,
             ..WatchStatus::default()
@@ -82,18 +85,22 @@ pub fn run(configured_app: crate::app::App) {
         windows: HashMap::new(),
         clicked_notification: None,
     };
-    // Headless means no Dock icon and no app menu; windows still open.
-    gpui_kit::application()
+    let application = gpui_kit::application()
         .with_assets(gpui_kit::assets::Assets)
-        .with_quit_mode(QuitMode::Explicit)
-        .with_windowing(WindowingRequest::Headless)
-        .run(move |cx| {
-            install(context, cx);
-            receive_events(events, cx);
-            receive_notification_clicks(notification_clicks, cx);
-            start(cx);
-            watch_quiet_hours(cx);
-        });
+        .with_quit_mode(QuitMode::Explicit);
+    // On macOS headless means no Dock icon and no app menu; windows still open. On other systems none would.
+    #[cfg(target_os = "macos")]
+    let application = application.with_windowing(gpui_kit::WindowingRequest::Headless);
+    application.run(move |cx| {
+        // The taskbar and the notifications then know the windows as one app.
+        #[cfg(target_os = "windows")]
+        cx.set_app_identity(crate::config::paths::APP_ID, "Bugbell");
+        install(context, cx);
+        receive_events(events, cx);
+        receive_notification_clicks(notification_clicks, cx);
+        start(cx);
+        watch_quiet_hours(cx);
+    });
 }
 
 /// Sets GPUI up with the UI context and the keys every window shares.
@@ -159,14 +166,48 @@ fn start(cx: &mut App) {
         Ok(tray) => cx.global_mut::<UiContext>().tray = Some(tray),
         Err(message) => {
             eprintln!("bugbell: cannot create the menu bar icon: {message}");
-            cx.quit();
-            return;
+            if cfg!(target_os = "macos") {
+                cx.quit();
+                return;
+            }
+            run_without_tray(cx);
         }
     }
     cx.global::<UiContext>().refresh_tray();
     if !cx.global::<UiContext>().has_token() {
         windows::settings::open(cx);
     }
+    #[cfg(target_os = "linux")]
+    if cx.global::<UiContext>().tray.is_some() {
+        look_for_tray_host(cx);
+    }
+}
+
+/// At login Bugbell may start before the part of the desktop that shows tray icons, so it gets a few seconds.
+#[cfg(target_os = "linux")]
+fn look_for_tray_host(cx: &mut App) {
+    cx.spawn(async move |cx| {
+        for _ in 0..5 {
+            let has_tray_host = cx
+                .background_executor()
+                .spawn(async { crate::services::tray_host::has_tray_host() })
+                .await;
+            if has_tray_host {
+                return;
+            }
+            cx.background_executor().timer(Duration::from_secs(1)).await;
+        }
+        cx.update(run_without_tray);
+    })
+    .detach();
+}
+
+/// Opens the Issue window, which says why it is there. Nothing else could bring a window back, so closing the last one
+/// quits Bugbell.
+pub fn run_without_tray(cx: &mut App) {
+    cx.global_mut::<UiContext>().has_no_tray = true;
+    cx.set_quit_mode(QuitMode::LastWindowClosed);
+    windows::issues::open(cx);
 }
 
 impl UiContext {

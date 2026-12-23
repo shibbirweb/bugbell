@@ -15,6 +15,8 @@ mod sidebar;
 mod status;
 pub mod templates;
 mod text_editor;
+#[cfg(target_os = "linux")]
+mod window_frame;
 
 /// The key context every window's outer element sets, so Escape reaches it from any control.
 const WINDOW_CONTEXT: &str = "BugbellWindow";
@@ -85,6 +87,8 @@ fn show<V: Render>(
             title: Some(window_kind.title().into()),
             ..TitlebarOptions::default()
         }),
+        #[cfg(target_os = "linux")]
+        app_id: Some(crate::config::paths::APP_ID.to_string()),
         ..WindowOptions::default()
     };
     let opening = gpui_kit::open_window(options, cx, |window, cx| {
@@ -92,7 +96,8 @@ fn show<V: Render>(
         window
             .observe_window_appearance(|window, cx| theme::follow_system(window, cx))
             .detach();
-        build_content(window, cx)
+        let content = build_content(window, cx);
+        in_window_frame(window_kind, content, cx)
     });
     cx.spawn(async move |cx| {
         let window_slot = match opening.await {
@@ -105,6 +110,20 @@ fn show<V: Render>(
         cx.update(|cx| set_slot(window_kind, window_slot, cx));
     })
     .detach();
+}
+
+#[cfg(target_os = "linux")]
+fn in_window_frame<V: Render>(
+    window_kind: WindowKind,
+    content: Entity<V>,
+    cx: &mut App,
+) -> Entity<window_frame::WindowFrame> {
+    cx.new(|_| window_frame::WindowFrame::new(window_kind.title(), content.into()))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn in_window_frame<V: Render>(_: WindowKind, content: Entity<V>, _: &mut App) -> Entity<V> {
+    content
 }
 
 fn set_slot(window_kind: WindowKind, window_slot: Option<WindowSlot>, cx: &mut App) {

@@ -50,7 +50,7 @@ use crate::ui::windows::issue_history::render_history;
 use crate::ui::windows::sidebar::{SelectNext, SelectPrevious, SidebarList, list_row, sidebar};
 use crate::ui::windows::status::{Status, Tone};
 use crate::ui::windows::text_editor::text_editor;
-use crate::ui::windows::{CloseWindow, WINDOW_CONTEXT, WindowKind, settings, show};
+use crate::ui::windows::{CloseWindow, WINDOW_CONTEXT, WindowKind, settings, show, templates};
 use crate::ui::{UiContext, unix_now};
 
 gpui_kit::actions!(bugbell, [ShowPrompt, ShowDetails]);
@@ -872,6 +872,9 @@ impl IssueWindow {
     fn close(&mut self, _: &CloseWindow, window: &mut Window, cx: &mut Context<Self>) {
         if self.is_filter_panel_open {
             self.close_filter_panel(window, cx);
+        } else if cx.global::<UiContext>().has_no_tray {
+            // Closing the last window would quit Bugbell.
+            window.minimize_window();
         } else {
             window.remove_window();
         }
@@ -1934,12 +1937,44 @@ impl Render for IssueWindow {
                         Some(shown_issue) => self.render_issue(shown_issue, cx).into_any_element(),
                         None => self.render_empty(cx).into_any_element(),
                     })
-                    .child(self.render_footer(shown_issue, cx)),
+                    .child(self.render_footer(shown_issue, cx))
+                    .when(cx.global::<UiContext>().has_no_tray, |window_side| {
+                        window_side.child(render_tray_notice(cx))
+                    }),
             )
             .when(self.is_filter_panel_open, |window_content| {
                 window_content.child(self.filter_panel.clone())
             })
     }
+}
+
+/// Stands in for the tray menu on a desktop that shows no tray icon.
+fn render_tray_notice(cx: &App) -> impl IntoElement + use<> {
+    let notice = "This desktop shows no tray icon, so Bugbell runs in this window and quits when you close it. Minimize \
+                  it to keep Bugbell checking.";
+    h_flex()
+        .flex_shrink_0()
+        .gap(SPACE_S)
+        .px(SPACE_XL)
+        .py(SPACE_S)
+        .border_t_1()
+        .border_color(cx.theme().border)
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(Status::new(Tone::Neutral, notice).render("no-tray", cx)),
+        )
+        .child(
+            Button::new("no-tray-templates")
+                .label("Prompt templates")
+                .on_click(|_, _, cx| templates::open(cx)),
+        )
+        .child(
+            Button::new("no-tray-settings")
+                .label("Settings")
+                .on_click(|_, _, cx| settings::open(cx)),
+        )
 }
 
 fn template_choices(templates: &Templates) -> Vec<TemplateChoice> {

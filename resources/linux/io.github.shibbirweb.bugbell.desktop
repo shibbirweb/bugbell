@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Bugbell
+Comment=Rings when a Sentry issue lands on you, then hands it to Claude Code
+Exec=bugbell
+Icon=io.github.shibbirweb.bugbell
+Terminal=false
+Categories=Development;
+StartupWMClass=io.github.shibbirweb.bugbell
