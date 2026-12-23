@@ -17,7 +17,7 @@ use crate::ui::theme::{SPACE_M, SPACE_S, SPACE_XL};
 use crate::ui::windows::badge::badge;
 use crate::ui::windows::sidebar::{SelectNext, SelectPrevious, SidebarList, list_row, sidebar};
 use crate::ui::windows::status::{Status, Tone};
-use crate::ui::windows::text_editor::{text_editor, text_editor_with};
+use crate::ui::windows::text_editor::text_editor_with;
 use crate::ui::windows::{CloseWindow, WINDOW_CONTEXT, WindowKind, show};
 
 /// The templates on the left and, for the shown one, its text with the variables and a preview. Save, Reset and
