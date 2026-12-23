@@ -202,14 +202,19 @@ mod windows_powershell {
         let temp = TempDir::new("powershell it's 100% & exe");
         let marker_file = temp.path().join("marker");
         build_stand_in(&temp.path().join("claude.exe"));
+        let tricky_prompt = tricky_prompt(&marker_file);
         let quoted_words = "\"only quoted words\"".to_string();
+        let quoted_words_after_a_space = format!(" {quoted_words}");
 
-        for prompt in [tricky_prompt(&marker_file), quoted_words] {
-            let prompt_file = write_prompt_file(&temp.path().join("prompts"), "WEB-1", &prompt, 5).unwrap();
+        for (prompt, received_prompt) in [
+            (&tricky_prompt, &tricky_prompt),
+            (&quoted_words, &quoted_words_after_a_space),
+        ] {
+            let prompt_file = write_prompt_file(&temp.path().join("prompts"), "WEB-1", prompt, 5).unwrap();
 
             run_script(temp.path(), &prompt_file, "claude --model opus", temp.path());
 
-            assert_eq!(received(temp.path()), strings(&["--model", "opus", &prompt]));
+            assert_eq!(received(temp.path()), strings(&["--model", "opus", received_prompt]));
             assert!(!marker_file.exists());
         }
     }

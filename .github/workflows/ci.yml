@@ -17,8 +17,6 @@ env:
 jobs:
   check:
     name: fmt, clippy, test
-    # Temporary (part 10): no Mac runners while Windows and Linux are being brought up.
-    if: github.ref != 'refs/heads/part-10'
     # Intel: GitHub often has no arm64 Mac free, and nothing in the tests depends on the processor.
     runs-on: macos-26-intel
     steps:
@@ -58,8 +56,6 @@ jobs:
 
   build:
     name: build (macOS ${{ matrix.arch }})
-    # Temporary (part 10): no Mac runners while Windows and Linux are being brought up.
-    if: github.ref != 'refs/heads/part-10'
     # Both on Intel: GitHub often has no arm64 Mac free, and Apple's tools build for either processor on both.
     runs-on: macos-26-intel
     strategy:

@@ -179,7 +179,8 @@ pub fn launch_command(target_os: TargetOs, repo_path: &Path, prompt_file: &Path,
 
 /// Windows PowerShell passes a text on without escaping its quotes, so the script does that itself. Only `claude.exe`
 /// gets the prompt as text: any other program may be a batch file, and `cmd` would run parts of the prompt as commands.
-/// Those, and prompts too long for a Windows command line, get a sentence that names the prompt file.
+/// Those, and prompts too long for a Windows command line, get a sentence that names the prompt file. PowerShell keeps a
+/// text in one piece only when it has a space before its first quote, so a prompt without one gets a space in front.
 fn powershell_script(repo_text: &str, prompt_file_text: &str, claude_command: &str) -> String {
     [
         format!("Set-Location -LiteralPath {}", powershell_quote(repo_text)),
@@ -191,7 +192,7 @@ fn powershell_script(repo_text: &str, prompt_file_text: &str, claude_command: &s
         "$program = Get-Command -Name ([string]@($words)[0].Content) -ErrorAction SilentlyContinue | \
          Select-Object -First 1"
             .to_string(),
-        r#"$task = [IO.File]::ReadAllText($promptFile) -replace '(\\*)"', '$1$1\"' -replace '(\\+)\z', '$1$1'"#
+        r#"$task = [IO.File]::ReadAllText($promptFile) -replace '^(?=[^\s"]*")', ' ' -replace '(\\*)"', '$1$1\"' -replace '(\\+)\z', '$1$1'"#
             .to_string(),
         "if ($program.CommandType -ne 'Application' -or $program.Name -ne 'claude.exe' -or $task.Length -gt 30000) \
          { $task = 'Read the file ' + $promptFile + ' and do the task in it.' }"
