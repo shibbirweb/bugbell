@@ -392,17 +392,66 @@ fn assert_no_token_is_exposed(window: &Window) {
 }
 
 #[gpui_kit::test]
-fn the_plus_and_minus_buttons_change_what_is_saved(cx: &mut TestAppContext) {
-    let test = SettingsTest::open(Settings::default(), FakeIssueSource::default(), cx);
+fn a_step_button_changes_only_its_own_row(cx: &mut TestAppContext) {
+    let settings = Settings {
+        poll_minutes: 6,
+        snooze_minutes: 31,
+        issues_per_load: 8,
+        ..Settings::default()
+    };
+    let test = SettingsTest::open(settings, FakeIssueSource::default(), cx);
+    test.act(cx, |window, cx| click_step_button("Decrement", 0, window, cx));
+    test.act(cx, |window, _| assert_eq!(shown_numbers(window), [5.0, 31.0, 8.0]));
+    test.act(cx, |window, cx| click_step_button("Increment", 1, window, cx));
+    test.act(cx, |window, _| assert_eq!(shown_numbers(window), [5.0, 32.0, 8.0]));
+    test.act(cx, |window, cx| click_step_button("Increment", 2, window, cx));
+    test.act(cx, |window, _| assert_eq!(shown_numbers(window), [5.0, 32.0, 9.0]));
+    assert!(!test.has_saved_file());
+}
+
+#[gpui_kit::test]
+fn numbers_lowered_with_the_minus_button_are_saved(cx: &mut TestAppContext) {
+    let settings = Settings {
+        poll_minutes: 6,
+        snooze_minutes: 31,
+        issues_per_load: 8,
+        ..Settings::default()
+    };
+    let test = SettingsTest::open(settings.clone(), FakeIssueSource::default(), cx);
+    settings.save(test.temp.path()).unwrap();
+    for field_position in 0..3 {
+        test.act(cx, |window, cx| {
+            click_step_button("Decrement", field_position, window, cx);
+        });
+    }
+    test.act(cx, |window, cx| window.click("save", cx));
+    assert!(!test.is_open(cx));
+    let saved_settings = test.saved_settings();
+    assert_eq!(saved_settings.poll_minutes, 5);
+    assert_eq!(saved_settings.snooze_minutes, 30);
+    assert_eq!(saved_settings.issues_per_load, 7);
+}
+
+#[gpui_kit::test]
+fn numbers_of_a_thousand_and_more_are_saved(cx: &mut TestAppContext) {
+    let settings = Settings {
+        snooze_minutes: 1441,
+        ..Settings::default()
+    };
+    let test = SettingsTest::open(settings, FakeIssueSource::default(), cx);
     test.act(cx, |window, cx| {
-        click_step_button("Increment", 2, window, cx);
-        click_step_button("Decrement", 0, window, cx);
+        replace_text("Check every", "1200", window, cx);
+        click_step_button("Decrement", 1, window, cx);
         window.click("save", cx);
     });
     assert!(!test.is_open(cx));
-    assert_eq!(test.saved_settings().issues_per_load, 11);
-    assert_eq!(test.saved_settings().poll_minutes, 4);
-    assert_eq!(test.saved_settings().snooze_minutes, 30);
+    assert_eq!(test.saved_settings().poll_minutes, 1200);
+    assert_eq!(test.saved_settings().snooze_minutes, 1440);
+}
+
+fn shown_numbers(window: &Window) -> [f64; 3] {
+    ["Check every", "Later snoozes for", "Issues per load"]
+        .map(|label| window.find_by_label(label).numeric_value().expect("a number is shown"))
 }
 
 /// The number fields come top to bottom: Check every, Later snoozes for, Issues per load.
