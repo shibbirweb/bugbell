@@ -629,7 +629,7 @@ fn the_history_and_the_held_issues_stay_when_the_mcp_process_writes() {
     tools.set_status("1", StatusChange::Handled, 1_766_000_200).unwrap();
 
     let state = setup.state();
-    assert_eq!(state.history.of("1"), [session.clone()]);
+    assert_eq!(state.history.of("1"), std::slice::from_ref(&session));
     assert_eq!(state.history.of("50"), [session]);
     assert!(state.held_issues.contains("1"));
 }

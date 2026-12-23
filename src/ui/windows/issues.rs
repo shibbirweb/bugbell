@@ -40,7 +40,7 @@ use crate::services::sentry::IssuePage as SentryPage;
 use crate::services::watcher::{fetch_issue, fetch_issue_page, fetch_latest_event, fetch_own_matches};
 use crate::support::action::Action;
 use crate::support::errors::AppError;
-use crate::ui::theme::{SPACE_L, SPACE_M, SPACE_S, SPACE_XL};
+use crate::ui::theme::{SPACE_M, SPACE_S, SPACE_XL};
 use crate::ui::windows::badge::{accent_badge, badge};
 use crate::ui::windows::filter_panel::{FilterChoice, FilterPanel, FilterPanelEvent};
 use crate::ui::windows::issue_details::{IssueDetailsPane, event_stepper};
@@ -1580,11 +1580,6 @@ impl IssueWindow {
                             .child(record.short_id.clone()),
                     )
                     .children(issue.sentry_status().map(|status| sentry_status_badge(status, cx)))
-                    .children(
-                        record.substatus.and_then(|substatus| {
-                            render_substatus_mark("substatus".into(), "This issue", substatus, cx)
-                        }),
-                    )
                     .children(issue.status.map(|status| status_badge(status, cx)))
                     .child(div().flex_1())
                     .children(self.render_refreshed_at(issue, cx))
@@ -1629,6 +1624,11 @@ impl IssueWindow {
                         let level_color = level_color(&level, cx);
                         badge(capitalized(&level), level_color)
                     }))
+                    .children(
+                        record.substatus.and_then(|substatus| {
+                            render_substatus_mark("substatus".into(), "This issue", substatus, cx)
+                        }),
+                    )
                     .children(record.priority.map(|priority| {
                         h_flex()
                             .flex_shrink_0()
@@ -1660,7 +1660,7 @@ impl IssueWindow {
             )
             .child(
                 h_flex()
-                    .gap(SPACE_S)
+                    .gap(px(4.))
                     .child(div().flex_1().min_w_0().child(render_assignee_and_times(issue, cx)))
                     .child(
                         Button::new("copy-summary")
@@ -1951,7 +1951,7 @@ fn row_line(left_text: String, right_text: String, text_color: Hsla) -> impl Int
 fn render_assignee_and_times(issue: &ListedIssue, cx: &App) -> impl IntoElement {
     let assigned_text = issue.assigned_text();
     h_flex()
-        .gap(SPACE_L)
+        .gap(SPACE_M)
         .text_sm()
         .text_color(cx.theme().muted_foreground)
         .child(
