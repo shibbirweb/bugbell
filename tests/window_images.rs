@@ -17,7 +17,7 @@ use app::testing::{
 use app::ui::{UiContext, install, theme, unix_now, windows};
 use gpui_kit::component::ThemeMode;
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AnyWindowHandle, App, AppContext as _, HeadlessAppContext, ScrollDelta, Window, point, px, size};
+use gpui_kit::{AnyWindowHandle, App, HeadlessAppContext, ScrollDelta, Window, point, px, size};
 use jiff::Timestamp;
 
 /// Clicks and types in the window before its image is made. What it asks Sentry is answered before the next step.

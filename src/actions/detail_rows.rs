@@ -12,6 +12,17 @@ use crate::models::event_details::{DetailField, DetailedBreadcrumb, DetailedFram
 use crate::models::issue_details::{EventCount, IssueDetails, TagSpread};
 use crate::support::errors::AppError;
 
+/// How far a row stands in, so it lines up with what it belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Inset {
+    #[default]
+    None,
+    /// Under a frame of a stack trace.
+    Frame,
+    /// Under the text of an activity.
+    Activity,
+}
+
 /// One line or block of the Details tab. The tab draws only the rows on screen, so a trace with hundreds of frames or a
 /// body of a megabyte stays quick: no row holds more than a small piece of text.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,21 +77,25 @@ pub enum DetailRow {
         fold_id: String,
         text: String,
         is_open: bool,
+        inset: Inset,
     },
     Field {
         name: String,
         text: Arc<str>,
         is_code: bool,
+        inset: Inset,
     },
     /// A text of its own, or the next piece of a long one.
     Text {
         text: Arc<str>,
         is_code: bool,
+        inset: Inset,
     },
     ShowAll {
         fold_id: String,
         label: String,
         full_text: Arc<str>,
+        inset: Inset,
     },
     Breadcrumb {
         time: String,
@@ -140,6 +155,7 @@ pub fn detail_rows(details: &LoadedDetails, folds: &Folds, time_zone: &TimeZone)
         rows: Vec::new(),
         folds,
         time_zone,
+        inset: Inset::None,
     };
     rows.add_overview(details);
     match &details.event.value {
@@ -190,6 +206,8 @@ struct Rows<'a> {
     rows: Vec<DetailRow>,
     folds: &'a Folds,
     time_zone: &'a TimeZone,
+    /// Of the rows that are added next.
+    inset: Inset,
 }
 
 impl Rows<'_> {
@@ -249,34 +267,32 @@ impl Rows<'_> {
         }
     }
 
-    /// The main tags with their top values, the other tags folded under them.
+    /// One line for each main tag, so the error is not far down. The bars of all tags are folded under them.
     fn add_tag_spreads(&mut self, tag_spreads: &[TagSpread]) {
-        let main_keys = ["browser", "os", "environment", "release"];
-        for main_key in main_keys {
-            for tag_spread in tag_spreads.iter().filter(|tag_spread| tag_spread.key == main_key) {
-                self.add_tag_spread(tag_spread, 3);
+        let main_tags = [
+            ("Browser", "browser"),
+            ("System", "os"),
+            ("Environment", "environment"),
+            ("Release", "release"),
+        ];
+        for (name, key) in main_tags {
+            if let Some(tag_spread) = tag_spreads.iter().find(|tag_spread| tag_spread.key == key) {
+                self.add_text_field(name, &top_values_text(tag_spread));
             }
         }
-        let other_tags: Vec<&TagSpread> = tag_spreads
-            .iter()
-            .filter(|tag_spread| !main_keys.contains(&tag_spread.key.as_str()))
-            .collect();
-        if other_tags.is_empty() {
+        if tag_spreads.is_empty() {
             return;
         }
-        let text = format!(
-            "Spread of {}",
-            count_text(count(other_tags.len()), "other tag", "other tags")
-        );
-        if self.add_fold("fold-other-tags", text, false) {
-            for tag_spread in other_tags {
-                self.add_tag_spread(tag_spread, 10);
+        let text = format!("Spread of {}", count_text(count(tag_spreads.len()), "tag", "tags"));
+        if self.add_fold("fold-tag-spreads", text, false) {
+            for tag_spread in tag_spreads {
+                self.add_tag_spread(tag_spread);
             }
         }
     }
 
-    fn add_tag_spread(&mut self, tag_spread: &TagSpread, max_values: usize) {
-        for (position, value) in tag_spread.values.iter().take(max_values).enumerate() {
+    fn add_tag_spread(&mut self, tag_spread: &TagSpread) {
+        for (position, value) in tag_spread.values.iter().enumerate() {
             self.rows.push(DetailRow::TagShare {
                 key: (position == 0).then(|| tag_spread.key.clone()),
                 value: shortened(&value.value, 200),
@@ -412,6 +428,7 @@ impl Rows<'_> {
         if !is_open {
             return;
         }
+        let outer_inset = std::mem::replace(&mut self.inset, Inset::Frame);
         self.add_source(&fold_id, &frame.frame);
         if !frame.variables.is_empty() {
             let text = format!("Local variables ({})", frame.variables.len());
@@ -420,6 +437,7 @@ impl Rows<'_> {
                 self.add_fields(&variables_id, &frame.variables, true);
             }
         }
+        self.inset = outer_inset;
     }
 
     /// Lines of minified code can be very long. They are cut until the user asks for all of them.
@@ -605,7 +623,9 @@ impl Rows<'_> {
                 text: shortened(&entry.text, 500),
             });
             if let Some(comment) = entry.comment {
+                self.inset = Inset::Activity;
                 self.add_long_text(&format!("comment-{position}"), &comment, false);
+                self.inset = Inset::None;
             }
         }
     }
@@ -627,7 +647,9 @@ impl Rows<'_> {
                 text: shortened(&format!("{author} in {}", commit.id), 300),
             });
             if !commit.message.is_empty() {
+                self.inset = Inset::Activity;
                 self.add_long_text(&format!("commit-{position}"), &commit.message, false);
+                self.inset = Inset::None;
             }
         }
     }
@@ -704,6 +726,7 @@ impl Rows<'_> {
             fold_id: fold_id.to_string(),
             text,
             is_open,
+            inset: self.inset,
         });
         is_open
     }
@@ -723,19 +746,23 @@ impl Rows<'_> {
             name: name.to_string(),
             text: text.into(),
             is_code: false,
+            inset: self.inset,
         });
     }
 
     fn add_long_field(&mut self, id: &str, name: &str, text: &Arc<str>, is_code: bool) {
+        let inset = self.inset;
         self.add_long(id, text, is_code, |text| DetailRow::Field {
             name: shortened(name, 200),
             text,
             is_code,
+            inset,
         });
     }
 
     fn add_long_text(&mut self, id: &str, text: &Arc<str>, is_code: bool) {
-        self.add_long(id, text, is_code, |text| DetailRow::Text { text, is_code });
+        let inset = self.inset;
+        self.add_long(id, text, is_code, |text| DetailRow::Text { text, is_code, inset });
     }
 
     /// Adds a text of any length. A very long one is cut, with a Show all that lays it out in pieces.
@@ -761,6 +788,7 @@ impl Rows<'_> {
             self.rows.push(DetailRow::Text {
                 text: piece.trim_end_matches('\n').into(),
                 is_code,
+                inset: self.inset,
             });
             rest = &rest[piece.len()..];
         }
@@ -777,6 +805,7 @@ impl Rows<'_> {
             fold_id,
             label,
             full_text: full_text.clone(),
+            inset: self.inset,
         });
     }
 
@@ -802,6 +831,32 @@ fn overview_summary(issue: &IssueDetails) -> String {
         .map(|users| count_text(users, "user affected", "users affected"));
     let parts: Vec<String> = [events, users].into_iter().flatten().collect();
     parts.join(", ")
+}
+
+/// Such as "Chrome 143.0 (62%), Safari 26.1 (24%)".
+fn top_values_text(tag_spread: &TagSpread) -> String {
+    let shown_count = 3;
+    let mut texts: Vec<String> = tag_spread
+        .values
+        .iter()
+        .take(shown_count)
+        .map(|value| {
+            let percent = percent_text(percent_of(value.count, tag_spread.total));
+            format!("{} ({percent})", shortened(&value.value, 60))
+        })
+        .collect();
+    if tag_spread.values.len() > shown_count {
+        texts.push("others".to_string());
+    }
+    texts.join(", ")
+}
+
+/// A share too small for a whole percent is not shown as none.
+pub fn percent_text(percent: u64) -> String {
+    if percent == 0 {
+        return "<1%".to_string();
+    }
+    format!("{percent}%")
 }
 
 fn event_chart(title: &'static str, counts: &[EventCount], time_format: &str, time_zone: &TimeZone) -> EventChart {

@@ -71,7 +71,7 @@ pub fn count_text(count: u64, singular: &str, plural: &str) -> String {
     format!("{} {plural}", grouped_digits(count))
 }
 
-fn grouped_digits(count: u64) -> String {
+pub fn grouped_digits(count: u64) -> String {
     let digits = count.to_string();
     let mut grouped = String::new();
     for (position, digit) in digits.chars().enumerate() {

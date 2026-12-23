@@ -10,11 +10,13 @@ use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, IconName, Si
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, Div, ElementId, Entity, FocusHandle, FontWeight, Hsla, KeyBinding,
-    ListAlignment, ListOffset, ListState, Role, SharedString, TestSupportExt as _, Window, div, list, px, relative,
+    ListAlignment, ListOffset, ListState, Pixels, Role, SharedString, TestSupportExt as _, Window, div, list, px,
+    relative,
 };
 use jiff::tz::TimeZone;
 
-use crate::actions::detail_rows::{DetailRow, EventChart, Folds, detail_rows, stack_trace_text};
+use crate::actions::describe_issue::grouped_digits;
+use crate::actions::detail_rows::{DetailRow, EventChart, Folds, Inset, detail_rows, percent_text, stack_trace_text};
 use crate::actions::load_issue_details::{DetailAnswer, DetailPart, DetailQuery, EventChoice, LoadedDetails};
 use crate::services::watcher::fetch_details;
 use crate::support::errors::AppError;
@@ -23,6 +25,9 @@ use crate::ui::theme::{SPACE_L, SPACE_M, SPACE_S};
 use crate::ui::windows::sidebar::LIST_CONTEXT;
 
 const DETAILS_CONTEXT: &str = "BugbellDetails";
+
+/// The left column of a table line.
+const NAME_WIDTH: Pixels = px(136.);
 
 gpui_kit::actions!(bugbell, [ScrollPageUp, ScrollPageDown]);
 
@@ -272,14 +277,16 @@ impl IssueDetailsPane {
                     ),
                 )
                 .children(note.clone().map(|note| {
-                    selectable("note", note)
+                    selectable("trace-note", note)
                         .text_xs()
                         .text_color(cx.theme().muted_foreground)
                 }))
                 .into_any_element(),
             DetailRow::Frame { .. } => self.render_frame_line(row, cx),
             DetailRow::Source { lines, failed_line } => render_source(lines, *failed_line, cx),
-            DetailRow::Fold { fold_id, text, is_open } => self
+            DetailRow::Fold {
+                fold_id, text, is_open, ..
+            } => self
                 .fold_button(fold_id, text.into(), *is_open, cx)
                 .child(
                     div()
@@ -288,17 +295,20 @@ impl IssueDetailsPane {
                         .child(text.clone()),
                 )
                 .into_any_element(),
-            DetailRow::Field { name, text, is_code } => h_flex()
+            DetailRow::Field {
+                name, text, is_code, ..
+            } => h_flex()
                 .items_start()
                 .gap(SPACE_M)
                 .child(name_column(cx).child(selectable("name", name.clone()).text_color(cx.theme().muted_foreground)))
                 .child(value_text("value", text, *is_code, cx).flex_1())
                 .into_any_element(),
-            DetailRow::Text { text, is_code } => value_text("text", text, *is_code, cx).w_full().into_any_element(),
+            DetailRow::Text { text, is_code, .. } => value_text("text", text, *is_code, cx).w_full().into_any_element(),
             DetailRow::ShowAll {
                 fold_id,
                 label,
                 full_text,
+                ..
             } => self.render_show_all(fold_id, label, full_text, cx),
             DetailRow::Breadcrumb {
                 time,
@@ -323,6 +333,7 @@ impl IssueDetailsPane {
         div()
             .id(("detail-row", position))
             .w_full()
+            .pl(inset_width(row))
             .py(px(2.))
             .pr(SPACE_L)
             .child(content)
@@ -556,6 +567,21 @@ pub fn event_stepper(pane: &Entity<IssueDetailsPane>, cx: &App) -> impl IntoElem
         .child(step_button("event-latest", "Latest", latest_event))
 }
 
+fn inset_width(row: &DetailRow) -> Pixels {
+    let inset = match row {
+        DetailRow::Fold { inset, .. }
+        | DetailRow::Field { inset, .. }
+        | DetailRow::Text { inset, .. }
+        | DetailRow::ShowAll { inset, .. } => *inset,
+        _ => Inset::None,
+    };
+    match inset {
+        Inset::None => px(0.),
+        Inset::Frame => px(18.),
+        Inset::Activity => NAME_WIDTH + SPACE_M,
+    }
+}
+
 /// Plain text that can be selected with the mouse and copied.
 fn selectable(element_id: impl Into<ElementId>, text: impl Into<SharedString>) -> Label {
     Label::new(text).id(element_id).selectable(true)
@@ -572,10 +598,9 @@ fn value_text(element_id: &'static str, text: &Arc<str>, is_code: bool, cx: &App
     if is_code { code(label, cx) } else { label }
 }
 
-/// The left column of a table line.
 fn name_column(cx: &App) -> Div {
     div()
-        .w(px(136.))
+        .w(NAME_WIDTH)
         .flex_shrink_0()
         .text_sm()
         .text_color(cx.theme().muted_foreground)
@@ -632,19 +657,14 @@ fn render_chart(chart: &EventChart, cx: &App) -> Div {
                 .text_xs()
                 .text_color(muted_color)
                 .child(chart.title)
-                .child(chart.total.to_string()),
+                .child(grouped_digits(chart.total)),
         )
         .child(h_flex().h(px(40.)).items_end().gap(px(2.)).children(bars))
 }
 
 fn render_tag_share(key: Option<&str>, value: &str, percent: u64, count: u64, cx: &App) -> AnyElement {
     let muted_color = cx.theme().muted_foreground;
-    let percent_text = if percent == 0 {
-        "<1%".to_string()
-    } else {
-        format!("{percent}%")
-    };
-    let tooltip_text = SharedString::from(format!("{count} of the events"));
+    let tooltip_text = SharedString::from(format!("{} of the events", grouped_digits(count)));
     h_flex()
         .gap(SPACE_M)
         .child(name_column(cx).truncate().child(key.unwrap_or_default().to_string()))
@@ -672,7 +692,7 @@ fn render_tag_share(key: Option<&str>, value: &str, percent: u64, count: u64, cx
                 .text_xs()
                 .text_right()
                 .text_color(muted_color)
-                .child(percent_text)
+                .child(percent_text(percent))
                 .tooltip(move |window, cx| Tooltip::new(tooltip_text.clone()).build(window, cx)),
         )
         .into_any_element()

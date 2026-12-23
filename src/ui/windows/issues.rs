@@ -1334,6 +1334,7 @@ impl IssueWindow {
                     .bg(cx.theme().foreground.opacity(0.08))
                     .child(
                         self.render_switch_button("tab-prompt", "Prompt", self.tab == IssueTab::Prompt, cx)
+                            .accessibility_label("Prompt tab")
                             .tooltip_with_action("The prompt for Claude", &ShowPrompt, Some(WINDOW_CONTEXT))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.switch_tab(IssueTab::Prompt, window, cx);
@@ -1341,6 +1342,7 @@ impl IssueWindow {
                     )
                     .child(
                         self.render_switch_button("tab-details", "Details", self.tab == IssueTab::Details, cx)
+                            .accessibility_label("Details tab")
                             .tooltip_with_action("Everything Sentry has", &ShowDetails, Some(WINDOW_CONTEXT))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.switch_tab(IssueTab::Details, window, cx);

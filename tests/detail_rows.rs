@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use app::actions::describe_activity::describe_activity;
-use app::actions::detail_rows::{DetailRow, Folds, detail_rows, stack_trace_text};
+use app::actions::detail_rows::{DetailRow, Folds, Inset, detail_rows, stack_trace_text};
 use app::actions::load_issue_details::{DetailAnswer, DetailPart, DetailQuery, EventChoice, LoadedDetails};
 use app::models::event::StackFrame;
 use app::models::event_details::{DetailField, DetailedBreadcrumb, DetailedFrame, EventDetails, Trace};
@@ -226,7 +226,16 @@ fn the_overview_shows_counts_releases_and_the_main_tags() {
         field_text(overview, "First seen").as_deref(),
         Some("26 Nov 2026, 09:12, in release web-backend@2.11.0")
     );
-    let shares: Vec<(Option<&str>, &str, u64)> = overview
+    assert_eq!(
+        field_text(overview, "Browser").as_deref(),
+        Some("Chrome 143.0 (62%), Safari 26.1 (24%), Firefox 146.0 (9%)")
+    );
+    assert_eq!(folds_of(overview)[0].1, "Spread of 5 tags");
+    let is_share = |row: &DetailRow| matches!(row, DetailRow::TagShare { .. });
+    assert!(!overview.iter().any(is_share));
+
+    let opened_rows = rows_of(&full_details(), &["fold-tag-spreads"]);
+    let shares: Vec<(Option<&str>, &str, u64)> = opened_rows
         .iter()
         .filter_map(|row| match row {
             DetailRow::TagShare {
@@ -237,15 +246,24 @@ fn the_overview_shows_counts_releases_and_the_main_tags() {
         .collect();
     assert_eq!(shares[0], (Some("browser"), "Chrome 143.0", 62));
     assert_eq!(shares[1], (None, "Safari 26.1", 24));
-    assert!(shares.iter().all(|(_, value, _)| *value != "web-1"));
-    let folds = folds_of(overview);
-    assert_eq!(folds[0].1, "Spread of 1 other tag");
-    let opened_rows = rows_of(&full_details(), &["fold-other-tags"]);
-    assert!(
-        opened_rows
-            .iter()
-            .any(|row| matches!(row, DetailRow::TagShare { value, .. } if value == "web-1"))
-    );
+    assert!(shares.contains(&(None, "web-1", 49)));
+}
+
+#[test]
+fn rows_stand_in_under_what_they_belong_to() {
+    let rows = rows_of(&full_details(), &["exception-0-frame-0-variables"]);
+    let inset_of = |wanted: &str| {
+        rows.iter().find_map(|row| match row {
+            DetailRow::Field { name, inset, .. } if name == wanted => Some(*inset),
+            DetailRow::Text { text, inset, .. } if text.starts_with(wanted) => Some(*inset),
+            _ => None,
+        })
+    };
+    assert_eq!(inset_of("cart"), Some(Inset::Frame));
+    assert_eq!(inset_of("Only happens"), Some(Inset::Activity));
+    assert_eq!(inset_of("Expire carts"), Some(Inset::Activity));
+    assert_eq!(inset_of("Cannot read"), Some(Inset::None));
+    assert_eq!(inset_of("Method"), Some(Inset::None));
 }
 
 #[test]
@@ -359,7 +377,7 @@ fn a_huge_body_is_cut_and_opens_in_small_pieces() {
     assert_eq!(texts(&rows)[0].len(), 1_000);
     assert!(rows.iter().any(|row| matches!(
         row,
-        DetailRow::ShowAll { fold_id, label, full_text }
+        DetailRow::ShowAll { fold_id, label, full_text, .. }
             if fold_id == "request-body-all" && label == "Show all (1,000,000 characters)" && *full_text == body
     )));
 
