@@ -96,6 +96,13 @@ The right side of the Issue window has two tabs: **Prompt**, where you start Cla
 own page shows for the issue. Bugbell asks Sentry for it when you open the tab (Command-1 and Command-2 switch the tabs,
 Control on Windows and Linux).
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="resources/readme/details-dark.png">
+    <img src="resources/readme/details-light.png" width="800" alt="The Details tab: the error with its stack trace, the source around the failing line, local variables and a library frame">
+  </picture>
+</p>
+
 | Section | What it shows |
 |---|---|
 | **Overview** | Events over the last 24 hours and 30 days, first and last seen with their releases, and how the events spread over browsers, systems, environments, releases and other tags |
