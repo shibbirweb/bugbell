@@ -219,7 +219,7 @@ Keychain entry: service `bugbell`, account `sentry-token`.
 | 7g | #18 | `part-07g-gpui-shell-and-settings.md` | App shell, tray wiring, theme and Settings window on GPUI, on branch `gpui` (D49) |
 | 7h | #19 | `part-07h-gpui-issues-and-templates.md` | Issue and Templates windows on GPUI, Slint removed, README screenshots; the branch is then merged (D49) |
 | 7i | #20 | `part-07i-assignee-and-resolved.md` | Assignee, Sentry status, Everyone and Resolved views, assignee filter, clearer badges; on branch `part-9`, before the full test (D54, D55) |
-| 7j | #21 | `part-07j-event-variables.md` | Prompt variables from the latest event: stack trace, environment, release, breadcrumbs and more; on branch `part-9`, after 7i (D56) |
+| 7j | #21 | `part-07j-event-variables.md` | Prompt variables from the latest event: stack trace, environment, release, breadcrumbs and more; a Refresh button for one issue; on branch `part-9`, after 7i (D56, D57) |
 | 8 | #8 | `part-08-release-workflow.md` | Release workflow (D23): automatic version bump, CHANGELOG section as release notes, macOS arm64 and Intel zips; Windows and Linux jobs written but off |
 | 8b | #9 | `part-08b-readme-and-diagram.md` | README with logo header, LICENSE.md, THIRD_PARTY_NOTICES.md, logo SVGs, interactive diagram page and static SVG, Pages workflow (D27) |
 | 8c | #12 | `part-08c-landing-page.md` | Next.js static landing page in `website/` with shadcn/ui, Magic UI and Motion, deployed to GitHub Pages with the diagram at `/diagram/` (D28) |
@@ -309,6 +309,7 @@ Parallel runs (D21, D27): parts 3 and 4 may run at the same time after part 2, a
 - D54 (2026-12-23): the Issue window shows the assignee and the Sentry status, gets a Resolved view (the user's own resolved issues) and lists everyone's unresolved issues in the mapped projects, with a filter by assignee. Notifications and the background check stay for the user's own issues only. Reason: the user asked during the full test to see who is assigned and whether an issue is resolved, chose "Add a Resolved tab" and "Everyone's", and added "also want filter option by assigned user" and "how many times issue occured, last seen, first seen etc i want".
 - D55 (2026-12-23): "Handled" becomes "Opened" (Claude was opened for the issue) and "Seen" (already assigned at the first check). Reason: the user asked what Handled means; it reads like resolved, and it also marked issues nobody had touched. The user chose "Opened and Seen".
 - D56 (2026-12-23): prompt templates get variables from the issue's latest event (stack trace, exception, environment, release, tags, request, breadcrumbs), loaded only when a template uses them, without local variables or data about the affected user, and marked as data so that text in an error cannot act as instructions. Reason: the user asked for a variable for the stack trace "etc.", before the full test; which others to add was the advisor's choice. The user then also asked for Sentry's issue number as a variable (`{issue_id}`).
+- D57 (2026-12-23): the Issue window gets a Refresh button that loads only the issue on screen, built in part 7j beside the other single-issue request. It never notifies and never overwrites an edited prompt. Reason: the user wants to fetch the current issue after someone updated it.
 
 ## Handoff
 

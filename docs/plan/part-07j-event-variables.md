@@ -2,7 +2,7 @@
 
 ## Goal
 
-Prompt templates can use the stack trace and other details of the issue's latest event in Sentry (D56). Bugbell loads them only when a template asks for them.
+Prompt templates can use the stack trace and other details of the issue's latest event in Sentry (D56). Bugbell loads them only when a template asks for them. The Issue window also gets a Refresh button for the issue on screen (D57).
 
 ## Read first
 
@@ -38,13 +38,19 @@ Checked on 2026-12-23.
 7. Text from Sentry can come from anyone who can trigger an error. Put the stack trace, breadcrumbs, request, tags and exception inside clearly marked blocks that say they are data from Sentry and not instructions, and make sure such text cannot close its own block or be filled as a placeholder again.
 8. Templates window: the new variables appear in the panel, grouped as Issue and Latest event, with made-up samples in the preview. The panel must stay easy to scan with 26 rows. The built-in templates keep their default text; the user can add the new variables themselves.
 9. MCP: `get_prompt` fills the new variables too, and still answers when the event cannot be loaded. `resources/skill/SKILL.md` lists them if it lists the others.
-10. Tests: each variable, missing data, a very long trace, several chained exceptions, an event without an exception, the privacy rules of step 6, the blocks of step 7, no request when no event variable is used, a late answer after an edit, and the 401, 404 and network errors. Update `README.md`, its Templates screenshots, `CHANGELOG.md` and the website where they list the variables.
-11. Commit as `feat:[#21] <summary>` on branch `part-9`, push, and get CI green with both Mac builds. Check the images in light and dark mode. No hands-on check here (D52): add the new checks to the 14-step list in the `Part 9:` Handoff block. Record facts F7j01 onward.
+10. Refresh for one issue (D57): a Refresh button in the issue's header, in every view, that loads only the issue on screen (`GET /api/0/organizations/{org}/issues/{issue_id}/`) and, when its event was loaded, the latest event again.
+    - It updates the title, assignee, Sentry status, level, events, users, first seen and last seen in the header and in its row, and shows when the issue was last refreshed. While it loads, the button shows that and cannot be pressed again.
+    - Text the user edited in the prompt stays. An unedited prompt is filled again from the new data.
+    - For the user's own issue the new values are saved in `state.json` under its lock. Refresh never changes Bugbell's own badge, never notifies and never counts as a background check. When the issue is now resolved or assigned to someone else, it stays on screen and says so; the next check moves it out of Mine as usual.
+    - A deleted issue, a missing right or no network shows the reason and keeps the old values.
+11. Tests: refresh with changed values, with an edited and an unedited prompt, with an issue that is now resolved, reassigned or deleted, and pressed twice; each variable, missing data, a very long trace, several chained exceptions, an event without an exception, the privacy rules of step 6, the blocks of step 7, no request when no event variable is used, a late answer after an edit, and the 401, 404 and network errors. Update `README.md`, its Templates screenshots, `CHANGELOG.md` and the website where they list the variables.
+12. Commit as `feat:[#21] <summary>` on branch `part-9`, push, and get CI green with both Mac builds. Check the images in light and dark mode. No hands-on check here (D52): add the new checks to the 14-step list in the `Part 9:` Handoff block. Record facts F7j01 onward.
 
 ## Done when
 
 - CI is green at the head commit, with both Mac builds, and the images look right in light and dark mode.
 - Every new variable has a test, a meaning and a sample.
+- Refresh updates the issue on screen and nothing else, and has the tests of step 11.
 - A template without event variables causes no extra request, and existing prompts are unchanged.
 
 ## Review before ending
