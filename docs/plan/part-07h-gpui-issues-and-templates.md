@@ -27,11 +27,11 @@ Rebuild the Issue and Templates windows in GPUI with the polished look the user 
 5. Port every case in `tests/issue_window.rs` and `tests/templates_window.rs` to headless GPUI tests. Add Escape and the F7c03 case.
 6. Remove Slint: `slint`, `slint-build` and `i-slint-backend-testing` from `Cargo.toml`, `build.rs` if nothing else needs it, and `resources/ui/`. Update `README.md`, `AGENTS.md`, `CHANGELOG.md` and the website footer. In `THIRD_PARTY_NOTICES.md`, drop the Slint section and add GPUI, GPUI Kit and any bundled icons or fonts with their licences. Check `Cargo.lock` for new licences that do not fit an MIT app.
 7. Commit as `feat:[#19] <summary>`, push, and get CI green. Measure size and memory as in F710.
-8. Only when the whole app is finished and CI is green, guide the user through one full test (their wish on 2026-12-23: "complete the full app. then we will test"): all three windows and the tray menu on the CI-built app, one step at a time (D45), in light and dark mode, and check the saved files yourself. Before starting, back up `settings.json`, `state.json` and `templates.json`. Include every check the `Part 7g:` block lists as open, among them the + and - rows in Settings saving the right numbers, Pause and Resume, a notification seen on screen, typing and pasting, Tab order, Quit, and the two checks part 7d left open: the tray menu's look, and Escape closing Settings. Save README screenshots with made-up issues in `resources/readme/`. Record facts F7h01 onward.
+8. No hands-on check with the user in this part (D52): the one full test comes at the end of part 9. Check the CI-rendered images of all three windows in light and dark mode yourself against the approved Settings look and fix what looks wrong. Save README screenshots from those images, with made-up issues, in `resources/readme/`. List every open hands-on item in your Handoff block for part 9. Record facts F7h01 onward.
 
 ## Done when
 
-- CI is green, and the user approved the look of all three windows and the tray menu in light and dark mode.
+- A full CI run is green at the head commit, and the rendered images of all three windows look right in light and dark mode. The user's approval comes in part 9 (D52).
 - Every case of the old window tests has a GPUI test that passes.
 - `git grep -i slint` finds nothing outside `docs/plan/` and past `CHANGELOG.md` releases.
 - Size and memory are recorded next to F702, F710 and the trial's numbers.
