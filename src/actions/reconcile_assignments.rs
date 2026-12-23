@@ -11,14 +11,15 @@ pub struct ReconcileOutcome {
 /// Merges the issues from a successful fetch into the state. Call it only after a fetch succeeded: a failed
 /// fetch must leave the state as it is.
 ///
-/// The first call only records what is already assigned (as handled) and notifies nothing. After that, a new
+/// The first call only records what is already assigned (as seen) and notifies nothing. After that, a new
 /// issue becomes pending and is notified, a snoozed issue whose time is up becomes pending and is notified
 /// again, and an issue that is no longer assigned is forgotten, so a later reassignment notifies again.
 pub fn reconcile(state: AppState, fetched: &[Issue], now: i64) -> ReconcileOutcome {
     if !state.baselined {
-        return baseline(fetched, now);
+        return baseline(state, fetched, now);
     }
 
+    let opened_elsewhere = state.opened_elsewhere;
     let mut previous_issues = state.issues;
     let mut issues = BTreeMap::new();
     let mut to_notify = Vec::new();
@@ -36,7 +37,7 @@ pub fn reconcile(state: AppState, fetched: &[Issue], now: i64) -> ReconcileOutco
             }
             None => {
                 to_notify.push(issue.clone());
-                new_record(issue, IssueStatus::Pending, now)
+                IssueRecord::new(issue, IssueStatus::Pending, now)
             }
         };
         issues.insert(issue.id.clone(), record);
@@ -46,20 +47,22 @@ pub fn reconcile(state: AppState, fetched: &[Issue], now: i64) -> ReconcileOutco
         state: AppState {
             baselined: true,
             issues,
+            opened_elsewhere,
         },
         to_notify,
     }
 }
 
-fn baseline(fetched: &[Issue], now: i64) -> ReconcileOutcome {
+fn baseline(state: AppState, fetched: &[Issue], now: i64) -> ReconcileOutcome {
     let issues = fetched
         .iter()
-        .map(|issue| (issue.id.clone(), new_record(issue, IssueStatus::Handled, now)))
+        .map(|issue| (issue.id.clone(), IssueRecord::new(issue, IssueStatus::Seen, now)))
         .collect();
     ReconcileOutcome {
         state: AppState {
             baselined: true,
             issues,
+            opened_elsewhere: state.opened_elsewhere,
         },
         to_notify: Vec::new(),
     }
@@ -72,25 +75,14 @@ fn refresh_known(mut record: IssueRecord, issue: &Issue, now: i64) -> (IssueReco
     record.level = issue.level.clone();
     record.event_count = issue.count;
     record.user_count = issue.user_count;
+    record.first_seen = issue.first_seen.clone();
+    record.last_seen = issue.last_seen.clone();
+    record.sentry_status = issue.sentry_status;
+    record.assignee = issue.assignee.clone();
     let is_due = record.status == IssueStatus::Snoozed && record.snooze_until.is_none_or(|until| until <= now);
     if is_due {
         record.status = IssueStatus::Pending;
         record.snooze_until = None;
     }
     (record, is_due)
-}
-
-fn new_record(issue: &Issue, status: IssueStatus, now: i64) -> IssueRecord {
-    IssueRecord {
-        short_id: issue.short_id.clone(),
-        title: issue.title.clone(),
-        project: issue.project.clone(),
-        permalink: issue.permalink.clone(),
-        status,
-        snooze_until: None,
-        first_seen_by_app: now,
-        level: issue.level.clone(),
-        event_count: issue.count,
-        user_count: issue.user_count,
-    }
 }

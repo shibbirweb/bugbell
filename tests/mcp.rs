@@ -93,7 +93,7 @@ fn list_issues_shows_pending_issues_oldest_first_by_default() {
         ("3", IssueStatus::Pending, 300),
         ("1", IssueStatus::Pending, 100),
         ("2", IssueStatus::Snoozed, 50),
-        ("4", IssueStatus::Handled, 10),
+        ("4", IssueStatus::Opened, 10),
     ]);
 
     assert_eq!(listed_issue_ids(&setup.tools(), IssueFilter::default()), ["1", "3"]);
@@ -106,7 +106,7 @@ fn list_issues_filters_snoozed_or_shows_all() {
         ("1", IssueStatus::Pending, 100),
         ("2", IssueStatus::Snoozed, 200),
         ("3", IssueStatus::Ignored, 300),
-        ("4", IssueStatus::Handled, 400),
+        ("4", IssueStatus::Opened, 400),
     ]);
     let tools = setup.tools();
 
@@ -185,13 +185,13 @@ fn check_now_first_records_what_is_assigned_without_new_issues() {
     assert!(new_issues.is_empty());
     let state = setup.state();
     assert!(state.baselined);
-    assert_eq!(state.issues["1"].status, IssueStatus::Handled);
+    assert_eq!(state.issues["1"].status, IssueStatus::Seen);
 }
 
 #[test]
 fn check_now_returns_the_issues_that_became_pending() {
     let setup = Setup::new("mcp-check-new");
-    setup.save_state(&[("1", IssueStatus::Handled, 100)]);
+    setup.save_state(&[("1", IssueStatus::Opened, 100)]);
 
     let new_issues = setup
         .tools_fetching(vec![sample_issue("1"), sample_issue("2")], None)
@@ -411,7 +411,7 @@ fn set_status_ignore_and_handled_are_saved() {
 
     let state = setup.state();
     assert_eq!(state.issues["1"].status, IssueStatus::Ignored);
-    assert_eq!(state.issues["2"].status, IssueStatus::Handled);
+    assert_eq!(state.issues["2"].status, IssueStatus::Opened);
     assert_eq!(state.issues["2"].snooze_until, None);
 }
 

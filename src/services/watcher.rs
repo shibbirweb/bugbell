@@ -1,16 +1,21 @@
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::actions::build_prompt::render_for_editing;
+use crate::actions::filter_issues::IssueListing;
+use crate::actions::list_sentry_issues::{ListedIssue, sentry_issue};
 use crate::actions::reconcile_assignments::reconcile;
-use crate::actions::take_issue_action::{IssueActionPlan, plan_issue_action, preview_prompt};
+use crate::actions::take_issue_action::{
+    IssueActionPlan, find_repo_path, plan_issue_action, plan_launch, preview_prompt,
+};
 use crate::config::settings::{OpenClaudeIn, Settings};
 use crate::config::templates::{PromptTemplate, Templates};
 use crate::models::issue::{AppState, Issue, IssueRecord};
 use crate::services::claude_desktop::DesktopLauncher;
 use crate::services::keychain::SecretStore;
 use crate::services::notifier::Notifier;
-use crate::services::sentry::IssueSource;
+use crate::services::sentry::{IssuePage, IssueSource};
 use crate::services::terminal::{Launcher, write_prompt_file};
 use crate::support::action::Action;
 use crate::support::errors::AppError;
@@ -132,7 +137,7 @@ impl Watcher {
     }
 
     /// Later and Ignore only update the issue's status. A launch action writes the prompt file, opens Claude Code in
-    /// the mapped repo in a new terminal window and marks the issue handled; if any step fails the state is left as
+    /// the mapped repo in a new terminal window and marks the issue opened; if any step fails the state is left as
     /// it was.
     pub fn apply_action(
         &mut self,
@@ -171,7 +176,7 @@ impl Watcher {
         )
     }
 
-    /// Opens Claude Code for an issue with any template, built-in or the user's own, and marks the issue handled.
+    /// Opens Claude Code for an issue with any template, built-in or the user's own, and marks the issue opened.
     pub fn apply_template_in(
         &mut self,
         issue_id: &str,
@@ -191,6 +196,36 @@ impl Watcher {
             note,
             now,
         )
+    }
+
+    /// Like `apply_template_in` for an issue the Issue window read from Sentry. One that is not among the user's own
+    /// issues is only remembered as opened, so it never counts and never notifies.
+    pub fn open_sentry_issue(
+        &self,
+        issue: &Issue,
+        template_id: &str,
+        open_claude_in: OpenClaudeIn,
+        edited_prompt: Option<&str>,
+        note: Option<&str>,
+        now: i64,
+    ) -> Result<(), AppError> {
+        let template = self.templates.find(template_id)?;
+        AppState::with_state(&self.data_dir, |state| {
+            let (repo_path, prompt) = plan_launch(&self.settings, issue, template, edited_prompt, note)?;
+            self.open_claude(&repo_path, &issue.short_id, &prompt, open_claude_in, now)?;
+            if state.issues.contains_key(&issue.id) {
+                return state.mark(&issue.id, Action::OpenSession, now, self.settings.snooze_minutes);
+            }
+            state.opened_elsewhere.insert(issue.id.clone());
+            Ok(())
+        })
+    }
+
+    /// Like `template_preview` for an issue the Issue window read from Sentry.
+    pub fn sentry_issue_preview(&self, issue: &Issue, template_id: &str) -> Result<String, AppError> {
+        let template = self.templates.find(template_id)?;
+        let repo_path = find_repo_path(&self.settings, &issue.project);
+        Ok(render_for_editing(template, issue, repo_path))
     }
 
     /// The prompt for an action as the Issue window shows it before editing; `None` for Later and Ignore.
@@ -214,7 +249,7 @@ impl Watcher {
         )
     }
 
-    /// The pending issues with their ids, oldest first, for the Issue window.
+    /// The pending issues with their ids, oldest first, for the New view.
     pub fn pending_issues(&self) -> Result<Vec<(String, IssueRecord)>, AppError> {
         let state = AppState::load(&self.data_dir)?;
         Ok(state
@@ -224,7 +259,7 @@ impl Watcher {
             .collect())
     }
 
-    /// Every issue still assigned with its id, whatever its status, newest first, for the All assigned view.
+    /// Every issue still assigned with its id, whatever its status, newest first, for the Mine view.
     pub fn assigned_issues(&self) -> Result<Vec<(String, IssueRecord)>, AppError> {
         let state = AppState::load(&self.data_dir)?;
         Ok(state
@@ -232,6 +267,12 @@ impl Watcher {
             .into_iter()
             .map(|(issue_id, record)| (issue_id.to_string(), record.clone()))
             .collect())
+    }
+
+    /// Issues read from Sentry for the Everyone and Resolved views, with what Bugbell knows about each.
+    pub fn sentry_issues(&self, issues: &[Issue]) -> Result<Vec<ListedIssue>, AppError> {
+        let state = AppState::load(&self.data_dir)?;
+        Ok(issues.iter().map(|issue| sentry_issue(issue, &state)).collect())
     }
 
     /// A launch (with a template) writes the prompt and opens Claude Code where `open_claude_in` says; Claude
@@ -258,19 +299,30 @@ impl Watcher {
                 note,
             )?;
             if let IssueActionPlan::Launch { repo_path, prompt } = plan {
-                match open_claude_in {
-                    OpenClaudeIn::Terminal => {
-                        let short_id = state.issues[issue_id].short_id.clone();
-                        let prompt_file = write_prompt_file(&self.data_dir.join("prompts"), &short_id, &prompt, now)?;
-                        self.services
-                            .launcher
-                            .open(&repo_path, &prompt_file, &self.settings.claude_command)?;
-                    }
-                    OpenClaudeIn::ClaudeDesktop => self.services.desktop_launcher.open(&repo_path, &prompt)?,
-                }
+                let short_id = &state.issues[issue_id].short_id;
+                self.open_claude(&repo_path, short_id, &prompt, open_claude_in, now)?;
             }
             state.mark(issue_id, mark_as, now, self.settings.snooze_minutes)
         })
+    }
+
+    fn open_claude(
+        &self,
+        repo_path: &Path,
+        short_id: &str,
+        prompt: &str,
+        open_claude_in: OpenClaudeIn,
+        now: i64,
+    ) -> Result<(), AppError> {
+        match open_claude_in {
+            OpenClaudeIn::Terminal => {
+                let prompt_file = write_prompt_file(&self.data_dir.join("prompts"), short_id, prompt, now)?;
+                self.services
+                    .launcher
+                    .open(repo_path, &prompt_file, &self.settings.claude_command)
+            }
+            OpenClaudeIn::ClaudeDesktop => self.services.desktop_launcher.open(repo_path, prompt),
+        }
     }
 }
 
@@ -281,11 +333,28 @@ pub fn fetch_assignments(
     secret_store: &dyn SecretStore,
     settings: &Settings,
 ) -> Result<Vec<Issue>, AppError> {
+    let token = token_when_set_up(secret_store, settings)?;
+    issue_source.fetch_assigned(settings, &token)
+}
+
+/// Reads the token and fetches one page for the Everyone or Resolved view. Nothing from it is saved.
+pub fn fetch_issue_page(
+    issue_source: &dyn IssueSource,
+    secret_store: &dyn SecretStore,
+    settings: &Settings,
+    listing: &IssueListing,
+    cursor: Option<&str>,
+) -> Result<IssuePage, AppError> {
+    let token = token_when_set_up(secret_store, settings)?;
+    issue_source.fetch_page(settings, &token, listing, cursor)
+}
+
+fn token_when_set_up(secret_store: &dyn SecretStore, settings: &Settings) -> Result<String, AppError> {
     if settings.org_slug.trim().is_empty() {
         return Err(AppError::NotSetUp);
     }
-    let Some(token) = secret_store.get_token()?.filter(|token| !token.is_empty()) else {
-        return Err(AppError::NotSetUp);
-    };
-    issue_source.fetch_assigned(settings, &token)
+    secret_store
+        .get_token()?
+        .filter(|token| !token.is_empty())
+        .ok_or(AppError::NotSetUp)
 }

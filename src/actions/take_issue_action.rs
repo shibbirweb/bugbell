@@ -11,7 +11,7 @@ use crate::support::errors::AppError;
 pub enum IssueActionPlan {
     /// Later or Ignore: only the issue's status changes.
     UpdateStatus,
-    /// Open Claude Code in `repo_path` with `prompt`, then mark the issue handled.
+    /// Open Claude Code in `repo_path` with `prompt`, then mark the issue opened.
     Launch { repo_path: PathBuf, prompt: String },
 }
 
@@ -31,22 +31,32 @@ pub fn plan_issue_action(
     let Some(template) = template else {
         return Ok(IssueActionPlan::UpdateStatus);
     };
-    let Some(repo_path) = find_repo_path(settings, &record.project) else {
+    let issue = Issue {
+        project: record.project.clone(),
+        ..issue_for_prompt(issue_id, record, latest_issue)
+    };
+    let (repo_path, prompt) = plan_launch(settings, &issue, template, edited_prompt, note)?;
+    Ok(IssueActionPlan::Launch { repo_path, prompt })
+}
+
+/// The repo folder to open Claude Code in and the prompt to start it with, for any issue, tracked by Bugbell or not.
+pub fn plan_launch(
+    settings: &Settings,
+    issue: &Issue,
+    template: &PromptTemplate,
+    edited_prompt: Option<&str>,
+    note: Option<&str>,
+) -> Result<(PathBuf, String), AppError> {
+    let Some(repo_path) = find_repo_path(settings, &issue.project) else {
         return Err(AppError::UnmappedProject {
-            project: record.project.clone(),
+            project: issue.project.clone(),
         });
     };
     let prompt = match edited_prompt.filter(|prompt_text| !prompt_text.trim().is_empty()) {
         Some(prompt_text) => append_note(prompt_text, note),
-        None => {
-            let issue = issue_for_prompt(issue_id, record, latest_issue);
-            render(template, &issue, Some(repo_path), note)
-        }
+        None => render(template, issue, Some(repo_path), note),
     };
-    Ok(IssueActionPlan::Launch {
-        repo_path: repo_path.to_path_buf(),
-        prompt,
-    })
+    Ok((repo_path.to_path_buf(), prompt))
 }
 
 /// The prompt the Issue window shows for a template before the user edits it, with `{note}` left in place. An

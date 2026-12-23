@@ -3,7 +3,7 @@ use std::fs;
 use app::models::issue::{AppState, IssueStatus};
 use app::support::action::Action;
 use app::support::errors::AppError;
-use app::testing::{TempDir, sample_record};
+use app::testing::{TempDir, sample_person, sample_record};
 
 fn state_with(records: &[(&str, IssueStatus, i64)]) -> AppState {
     let mut state = AppState {
@@ -43,7 +43,7 @@ fn ignore_sets_ignored_and_clears_the_snooze() {
 }
 
 #[test]
-fn every_launch_action_sets_handled() {
+fn every_launch_action_sets_opened() {
     let launch_actions: Vec<Action> = Action::all().into_iter().filter(|action| action.is_launch()).collect();
     assert_eq!(
         launch_actions,
@@ -63,7 +63,7 @@ fn every_launch_action_sets_handled() {
         state.mark("1", action, 1_000, 30).unwrap();
 
         let record = &state.issues["1"];
-        assert_eq!(record.status, IssueStatus::Handled, "{action:?}");
+        assert_eq!(record.status, IssueStatus::Opened, "{action:?}");
         assert_eq!(record.snooze_until, None, "{action:?}");
     }
 }
@@ -87,7 +87,7 @@ fn marking_an_unknown_issue_is_an_error() {
 fn pending_issues_are_only_pending_and_oldest_first() {
     let state = state_with(&[
         ("a", IssueStatus::Pending, 300),
-        ("b", IssueStatus::Handled, 50),
+        ("b", IssueStatus::Opened, 50),
         ("c", IssueStatus::Pending, 100),
         ("d", IssueStatus::Snoozed, 10),
         ("e", IssueStatus::Ignored, 20),
@@ -107,7 +107,7 @@ fn pending_issues_are_only_pending_and_oldest_first() {
 fn assigned_issues_are_every_status_and_newest_first() {
     let state = state_with(&[
         ("a", IssueStatus::Pending, 300),
-        ("b", IssueStatus::Handled, 50),
+        ("b", IssueStatus::Opened, 50),
         ("c", IssueStatus::Ignored, 100),
         ("d", IssueStatus::Snoozed, 400),
     ]);
@@ -124,10 +124,10 @@ fn assigned_issues_are_every_status_and_newest_first() {
 #[test]
 fn assigned_issues_seen_together_put_the_higher_sentry_id_first() {
     let state = state_with(&[
-        ("9", IssueStatus::Handled, 100),
-        ("10", IssueStatus::Handled, 100),
-        ("100", IssueStatus::Handled, 100),
-        ("x", IssueStatus::Handled, 100),
+        ("9", IssueStatus::Opened, 100),
+        ("10", IssueStatus::Opened, 100),
+        ("100", IssueStatus::Opened, 100),
+        ("x", IssueStatus::Opened, 100),
         ("11", IssueStatus::Pending, 200),
     ]);
 
@@ -146,18 +146,19 @@ fn assigned_issues_is_empty_for_an_empty_state() {
 }
 
 #[test]
-fn status_labels_match_the_all_assigned_view() {
+fn status_labels_match_the_issue_window() {
     let labels: Vec<&str> = [
         IssueStatus::Pending,
         IssueStatus::Snoozed,
         IssueStatus::Ignored,
-        IssueStatus::Handled,
+        IssueStatus::Opened,
+        IssueStatus::Seen,
     ]
     .into_iter()
     .map(IssueStatus::label)
     .collect();
 
-    assert_eq!(labels, vec!["New", "Snoozed", "Ignored", "Handled"]);
+    assert_eq!(labels, vec!["New", "Snoozed", "Ignored", "Opened", "Seen"]);
 }
 
 #[test]
@@ -228,7 +229,7 @@ fn save_creates_a_missing_data_folder() {
     let parent_dir = TempDir::new("state-new-folder");
     let data_dir = parent_dir.path().join("nested").join("data");
 
-    state_with(&[("1", IssueStatus::Handled, 100)]).save(&data_dir).unwrap();
+    state_with(&[("1", IssueStatus::Opened, 100)]).save(&data_dir).unwrap();
 
     assert!(data_dir.join("state.json").is_file());
 }
@@ -366,4 +367,48 @@ fn level_and_counts_are_saved_when_sentry_reported_them() {
     assert_eq!(saved["issues"]["1"]["event_count"], 3);
     assert_eq!(saved["issues"]["1"]["user_count"], 1);
     assert_eq!(AppState::load(data_dir.path()).unwrap(), state);
+}
+
+#[test]
+fn handled_issues_of_an_older_state_file_become_seen_or_opened() {
+    let data_dir = TempDir::new("state-older-handled");
+    let record = |status: &str, first_seen_by_app: i64| {
+        format!(r#"{{"short_id":"WEB","status":"{status}","first_seen_by_app":{first_seen_by_app}}}"#)
+    };
+    let state_text = format!(
+        r#"{{"baselined":true,"issues":{{"1":{},"2":{},"3":{},"4":{}}}}}"#,
+        record("handled", 5),
+        record("ignored", 5),
+        record("handled", 9),
+        record("pending", 9),
+    );
+    fs::write(data_dir.path().join("state.json"), state_text).unwrap();
+
+    let state = AppState::load(data_dir.path()).unwrap();
+
+    assert_eq!(state.issues["1"].status, IssueStatus::Seen);
+    assert_eq!(state.issues["2"].status, IssueStatus::Ignored);
+    assert_eq!(state.issues["3"].status, IssueStatus::Opened);
+    assert_eq!(state.issues["4"].status, IssueStatus::Pending);
+    assert_eq!(state.issues["1"].assignee, None);
+    assert_eq!(state.issues["1"].sentry_status, None);
+    assert_eq!(state.issues["1"].first_seen, None);
+    assert!(state.opened_elsewhere.is_empty());
+
+    state.save(data_dir.path()).unwrap();
+    assert_eq!(AppState::load(data_dir.path()).unwrap(), state);
+}
+
+#[test]
+fn a_saved_assignee_has_no_email() {
+    let data_dir = TempDir::new("state-assignee");
+    let mut state = state_with(&[("1", IssueStatus::Pending, 100)]);
+    state.issues.get_mut("1").unwrap().assignee = Some(sample_person("Ada Example"));
+
+    state.save(data_dir.path()).unwrap();
+
+    let state_text = fs::read_to_string(data_dir.path().join("state.json")).unwrap();
+    assert!(!state_text.contains("example.com"), "{state_text}");
+    let loaded = AppState::load(data_dir.path()).unwrap();
+    assert_eq!(loaded.issues["1"].assignee.as_ref().unwrap().label(), "Ada Example");
 }

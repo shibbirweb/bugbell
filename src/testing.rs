@@ -7,16 +7,17 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 
+use crate::actions::filter_issues::{AssigneeFilter, IssueListing, ListingScope, sentry_query};
 use crate::actions::watch_status::WatchStatus;
 use crate::config::paths::AppPaths;
 use crate::config::settings::Settings;
 use crate::jobs::check_assignments::PollCommand;
-use crate::models::issue::{Issue, IssueRecord, IssueStatus};
+use crate::models::issue::{Assignee, AssigneeKind, Issue, IssueRecord, IssueStatus, SentryStatus};
 use crate::services::claude_desktop::DesktopLauncher;
 use crate::services::keychain::SecretStore;
 use crate::services::login_item::LoginItem;
 use crate::services::notifier::Notifier;
-use crate::services::sentry::IssueSource;
+use crate::services::sentry::{IssuePage, IssueSource};
 use crate::services::terminal::Launcher;
 use crate::services::watcher::{Watcher, WatcherServices};
 use crate::support::errors::AppError;
@@ -61,6 +62,28 @@ pub fn sample_issue(issue_id: &str) -> Issue {
         user_count: Some(1),
         first_seen: Some("2026-01-01T00:00:00Z".to_string()),
         last_seen: Some("2026-01-02T00:00:00Z".to_string()),
+        sentry_status: Some(SentryStatus::Unresolved),
+        assignee: Some(sample_person("Ada Example")),
+    }
+}
+
+/// The made-up person the fake Sentry token belongs to is called Ada Example.
+pub fn sample_person(name: &str) -> Assignee {
+    let email_name = name.to_lowercase().replace(' ', ".");
+    Assignee {
+        kind: AssigneeKind::User,
+        id: email_name.clone(),
+        name: name.to_string(),
+        email: Some(format!("{email_name}@example.com")),
+    }
+}
+
+pub fn sample_team(slug: &str) -> Assignee {
+    Assignee {
+        kind: AssigneeKind::Team,
+        id: slug.to_string(),
+        name: slug.to_string(),
+        email: None,
     }
 }
 
@@ -77,6 +100,10 @@ pub fn sample_record(issue_id: &str, status: IssueStatus, first_seen_by_app: i64
         level: None,
         event_count: None,
         user_count: None,
+        first_seen: None,
+        last_seen: None,
+        sentry_status: None,
+        assignee: None,
     }
 }
 
@@ -93,6 +120,54 @@ impl IssueSource for FakeIssueSource {
             Some(error) => Err(error.clone()),
             None => Ok(self.issues.clone()),
         }
+    }
+
+    /// Filters and pages `issues` as Sentry would. The cursor is the position of the next issue.
+    fn fetch_page(
+        &self,
+        settings: &Settings,
+        _token: &str,
+        listing: &IssueListing,
+        cursor: Option<&str>,
+    ) -> Result<IssuePage, AppError> {
+        if let Some(error) = &self.fail_with {
+            return Err(error.clone());
+        }
+        let Some(query) = sentry_query(listing, settings) else {
+            return Ok(IssuePage::default());
+        };
+        let page_size = usize::try_from(settings.issues_per_load).expect("page size");
+        let start = cursor.map_or(0, |cursor| cursor.parse().expect("a cursor of this fake"));
+        let matching: Vec<Issue> = self
+            .issues
+            .iter()
+            .filter(|issue| query.projects.is_empty() || query.projects.contains(&issue.project))
+            .filter(|issue| is_listed(issue, listing))
+            .cloned()
+            .collect();
+        let end = matching.len().min(start + page_size);
+        Ok(IssuePage {
+            issues: matching[start..end].to_vec(),
+            next_cursor: (end < matching.len()).then(|| end.to_string()),
+        })
+    }
+}
+
+fn is_listed(issue: &Issue, listing: &IssueListing) -> bool {
+    let is_resolved = issue.sentry_status == Some(SentryStatus::Resolved);
+    let assigned_to = match listing.scope {
+        ListingScope::Resolved if is_resolved => &AssigneeFilter::Me,
+        ListingScope::Everyone if !is_resolved => &listing.filters.assigned_to,
+        _ => return false,
+    };
+    match assigned_to {
+        AssigneeFilter::Anyone => true,
+        AssigneeFilter::Me => issue.assignee == Some(sample_person("Ada Example")),
+        AssigneeFilter::Unassigned => issue.assignee.is_none(),
+        AssigneeFilter::Person { email, .. } => {
+            issue.assignee.as_ref().and_then(|assignee| assignee.email.as_ref()) == Some(email)
+        }
+        AssigneeFilter::Team { slug } => issue.assignee == Some(sample_team(slug)),
     }
 }
 

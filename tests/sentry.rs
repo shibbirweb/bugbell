@@ -3,8 +3,10 @@ use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
-use app::config::settings::Settings;
-use app::services::sentry::{IssueSource, SentryClient};
+use app::actions::filter_issues::{AssigneeFilter, IssueFilters, IssueListing, ListingScope};
+use app::config::settings::{ProjectMapping, Settings};
+use app::models::issue::{AssigneeKind, SentryStatus};
+use app::services::sentry::{IssuePage, IssueSource, SentryClient};
 use app::support::errors::AppError;
 
 #[test]
@@ -309,6 +311,206 @@ const FULL_ISSUE_PAGE: &str = r#"[
     "userCount": 7
   }
 ]"#;
+
+#[test]
+fn everyone_asks_for_one_page_of_the_mapped_projects() {
+    let server = MockSentry::start(vec![CannedResponse::json(
+        200,
+        &[("Link", &link_header("0:0:1", "false", "0:25:0", "true"))],
+        &issue_page(&["101", "102"]),
+    )]);
+    let settings = mapped_settings_for(&server.base_url());
+
+    let page = SentryClient::new()
+        .fetch_page(&settings, "test-token", &everyone(AssigneeFilter::Anyone), None)
+        .expect("fetch succeeds");
+
+    let requests = server.finish();
+    assert_eq!(requests.len(), 1);
+    let request = &requests[0];
+    assert_eq!(request.method, "GET");
+    assert_eq!(request.path, "/api/0/organizations/acme/issues/");
+    assert_eq!(request.query_value("query").as_deref(), Some("is:unresolved"));
+    assert_eq!(request.query_value("statsPeriod").as_deref(), Some("90d"));
+    assert_eq!(request.query_value("limit").as_deref(), Some("25"));
+    assert_eq!(request.query_value("cursor"), None);
+    assert_eq!(request.header("authorization").as_deref(), Some("Bearer test-token"));
+    let projects: Vec<&str> = request
+        .query
+        .iter()
+        .filter(|(name, _)| name == "project")
+        .map(|(_, value)| value.as_str())
+        .collect();
+    assert_eq!(projects, ["web-backend", "mobile-api"]);
+    assert_eq!(page.issues.len(), 2);
+    assert_eq!(page.next_cursor.as_deref(), Some("0:25:0"));
+}
+
+#[test]
+fn the_next_page_sends_the_cursor_and_the_last_one_has_none() {
+    let server = MockSentry::start(vec![CannedResponse::json(
+        200,
+        &[("Link", &link_header("0:0:1", "true", "0:50:0", "false"))],
+        &issue_page(&["103"]),
+    )]);
+
+    let page = SentryClient::new()
+        .fetch_page(
+            &mapped_settings_for(&server.base_url()),
+            "test-token",
+            &resolved(),
+            Some("0:25:0"),
+        )
+        .expect("fetch succeeds");
+
+    let requests = server.finish();
+    assert_eq!(requests[0].method, "GET");
+    assert_eq!(
+        requests[0].query_value("query").as_deref(),
+        Some("is:resolved assigned:me")
+    );
+    assert_eq!(requests[0].query_value("statsPeriod").as_deref(), Some("90d"));
+    assert_eq!(requests[0].query_value("cursor").as_deref(), Some("0:25:0"));
+    assert_eq!(requests[0].query_value("project"), None);
+    assert_eq!(page.next_cursor, None);
+}
+
+#[test]
+fn both_filters_are_part_of_the_request() {
+    let server = MockSentry::start(vec![CannedResponse::json(200, &[], "[]")]);
+    let mut listing = everyone(AssigneeFilter::Person {
+        name: "Robin Vale".to_string(),
+        email: "robin.vale@example.com".to_string(),
+    });
+    listing.filters.project = Some("mobile-api".to_string());
+
+    SentryClient::new()
+        .fetch_page(
+            &mapped_settings_for(&server.base_url()),
+            "test-token",
+            &listing,
+            Some("0:25:0"),
+        )
+        .expect("fetch succeeds");
+
+    let requests = server.finish();
+    let request = &requests[0];
+    assert_eq!(
+        request.query_value("query").as_deref(),
+        Some(r#"is:unresolved assigned:"robin.vale@example.com""#)
+    );
+    assert_eq!(request.query.iter().filter(|(name, _)| name == "project").count(), 1);
+    assert_eq!(request.query_value("project").as_deref(), Some("mobile-api"));
+    assert_eq!(request.query_value("cursor").as_deref(), Some("0:25:0"));
+}
+
+#[test]
+fn everyone_without_mapped_projects_asks_nothing() {
+    let server = MockSentry::start(vec![CannedResponse::json(200, &[], "[]")]);
+
+    let page = SentryClient::new()
+        .fetch_page(
+            &settings_for(&server.base_url(), "acme"),
+            "test-token",
+            &everyone(AssigneeFilter::Anyone),
+            None,
+        )
+        .expect("nothing to fetch");
+
+    assert_eq!(page, IssuePage::default());
+    assert!(server.finish().is_empty());
+}
+
+#[test]
+fn a_page_reports_the_same_errors_as_a_check() {
+    let server = MockSentry::start(vec![CannedResponse::json(401, &[], "{}")]);
+
+    let result = SentryClient::new().fetch_page(
+        &mapped_settings_for(&server.base_url()),
+        "test-token",
+        &resolved(),
+        None,
+    );
+
+    server.finish();
+    assert_eq!(result, Err(AppError::SentryTokenRejected));
+}
+
+#[test]
+fn status_and_assignee_are_read_and_odd_values_never_drop_an_issue() {
+    let body = r##"[
+        {"id": "1", "status": "resolved",
+         "assignedTo": {"type": "user", "id": "7", "name": "Robin Vale", "email": "robin.vale@example.com"}},
+        {"id": "2", "status": "unresolved", "assignedTo": {"type": "team", "id": 9, "name": "platform"}},
+        {"id": "3", "status": "ignored", "assignedTo": {"type": "user", "id": "8", "name": "", "email": "cleo@example.com"}},
+        {"id": "4", "status": 5, "assignedTo": null},
+        {"id": "5", "assignedTo": "user:7"},
+        {"id": "6", "assignedTo": {"type": "robot", "name": "Helper"}},
+        {"id": "7", "assignedTo": {"type": "user", "id": "10", "name": null, "email": 3}}
+    ]"##;
+    let server = MockSentry::start(vec![CannedResponse::json(200, &[], body)]);
+
+    let issues = SentryClient::new()
+        .fetch_assigned(&settings_for(&server.base_url(), "acme"), "test-token")
+        .expect("fetch succeeds");
+
+    server.finish();
+    assert_eq!(issues.len(), 7);
+    let statuses: Vec<Option<SentryStatus>> = issues.iter().take(4).map(|issue| issue.sentry_status).collect();
+    assert_eq!(
+        statuses,
+        [Some(SentryStatus::Resolved), Some(SentryStatus::Unresolved), None, None]
+    );
+    let labels: Vec<Option<String>> = issues
+        .iter()
+        .map(|issue| issue.assignee.as_ref().map(|assignee| assignee.label()))
+        .collect();
+    let label = |text: &str| Some(text.to_string());
+    assert_eq!(
+        labels,
+        [
+            label("Robin Vale"),
+            label("#platform"),
+            label("cleo@example.com"),
+            None,
+            None,
+            label("Helper"),
+            None,
+        ]
+    );
+    let team = issues[1].assignee.as_ref().expect("a team");
+    assert_eq!(team.kind, AssigneeKind::Team);
+    assert_eq!(team.id, "9");
+}
+
+fn everyone(assigned_to: AssigneeFilter) -> IssueListing {
+    IssueListing {
+        scope: ListingScope::Everyone,
+        filters: IssueFilters {
+            project: None,
+            assigned_to,
+        },
+    }
+}
+
+fn resolved() -> IssueListing {
+    IssueListing {
+        scope: ListingScope::Resolved,
+        filters: IssueFilters::default(),
+    }
+}
+
+fn mapped_settings_for(base_url: &str) -> Settings {
+    let mapping = |project: &str| ProjectMapping {
+        sentry_project: project.to_string(),
+        repo_path: format!("/path/to/{project}").into(),
+    };
+    Settings {
+        issues_per_load: 25,
+        projects: vec![mapping("web-backend"), mapping("mobile-api")],
+        ..settings_for(base_url, "acme")
+    }
+}
 
 fn settings_for(base_url: &str, org_slug: &str) -> Settings {
     Settings {

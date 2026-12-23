@@ -4,12 +4,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use app::config::settings::{ProjectMapping, Settings};
-use app::models::issue::{AppState, IssueRecord, IssueStatus};
-use app::testing::{FakeIssueSource, FakeLoginItem, FakeSecretStore, TempDir, sample_issue, ui_context};
-use app::ui::{install, theme, windows};
+use app::models::issue::{AppState, Assignee, Issue, IssueRecord, IssueStatus, SentryStatus};
+use app::testing::{FakeIssueSource, FakeLoginItem, FakeSecretStore, TempDir, sample_person, sample_team, ui_context};
+use app::ui::{install, theme, unix_now, windows};
 use gpui_kit::component::ThemeMode;
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AnyWindowHandle, App, AppContext as _, HeadlessAppContext, Window};
+use gpui_kit::{AnyWindowHandle, App, AppContext as _, HeadlessAppContext, Window, px, size};
+use jiff::Timestamp;
 
 fn main() {
     let image_folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/window-images");
@@ -36,13 +37,38 @@ fn main() {
             window.click("open-claude-in", cx);
         });
         render("issues", made_up_issues(), windows::issues::open, |window, cx| {
-            window.click("view-all", cx);
+            window.click("view-mine", cx);
             window.click("issue-12", cx);
         });
         render("issues-new", made_up_issues(), windows::issues::open, |window, cx| {
             window.click("issue-9", cx);
             window.click("copy-prompt", cx);
         });
+        render(
+            "issues-everyone",
+            made_up_issues(),
+            windows::issues::open,
+            |window, cx| {
+                window.click("view-everyone", cx);
+            },
+        );
+        render(
+            "issues-everyone-small",
+            made_up_issues(),
+            windows::issues::open,
+            |window, cx| {
+                window.resize(size(px(920.), px(560.)));
+                window.click("view-everyone", cx);
+            },
+        );
+        render(
+            "issues-resolved",
+            made_up_issues(),
+            windows::issues::open,
+            |window, cx| {
+                window.click("view-resolved", cx);
+            },
+        );
         render("issues-empty", Vec::new(), windows::issues::open, |_, _| {});
         render("templates", Vec::new(), windows::templates::open, |_, _| {});
         render(
@@ -61,7 +87,7 @@ fn main() {
     }
 }
 
-/// Issue ids count down from 12, the newest, so the All assigned view lists them in this order.
+/// Issue ids count down from 12, the newest, so the Mine view lists them in this order.
 fn made_up_issues() -> Vec<IssueRecord> {
     let issue = |short_id: &str, title: &str, project: &str, level: &str, counts: (u64, u64), status: IssueStatus| {
         IssueRecord {
@@ -73,10 +99,14 @@ fn made_up_issues() -> Vec<IssueRecord> {
             level: Some(level.to_string()),
             event_count: Some(counts.0),
             user_count: Some(counts.1),
+            first_seen: Some(hours_ago(counts.0 * 2)),
+            last_seen: Some(hours_ago(counts.1 % 60)),
+            sentry_status: Some(SentryStatus::Unresolved),
+            assignee: Some(sample_person("Ada Example")),
             ..IssueRecord::default()
         }
     };
-    use IssueStatus::{Handled, Ignored, Pending, Snoozed};
+    use IssueStatus::{Ignored, Opened, Pending, Seen, Snoozed};
     let checkout_title = "TypeError: Cannot read properties of undefined (reading 'total')";
     let photo_title = "OutOfMemoryError: Failed to allocate a 48 MB bitmap while resizing the profile photo";
     vec![
@@ -120,14 +150,14 @@ fn made_up_issues() -> Vec<IssueRecord> {
             (302, 88),
             Snoozed,
         ),
-        issue("MOBILE-API-7B", photo_title, "mobile-api", "error", (54, 29), Handled),
+        issue("MOBILE-API-7B", photo_title, "mobile-api", "error", (54, 29), Opened),
         issue(
             "WORKER-19",
             "Could not parse the import file",
             "worker",
             "error",
             (9, 2),
-            Handled,
+            Seen,
         ),
         issue(
             "WEB-BACKEND-2Z",
@@ -143,7 +173,7 @@ fn made_up_issues() -> Vec<IssueRecord> {
             "mobile-api",
             "error",
             (21, 13),
-            Handled,
+            Opened,
         ),
         issue(
             "WEB-BACKEND-2T",
@@ -151,7 +181,7 @@ fn made_up_issues() -> Vec<IssueRecord> {
             "web-backend",
             "error",
             (112, 97),
-            Handled,
+            Seen,
         ),
         issue(
             "WORKER-14",
@@ -159,7 +189,7 @@ fn made_up_issues() -> Vec<IssueRecord> {
             "worker",
             "error",
             (33, 4),
-            Handled,
+            Opened,
         ),
         issue(
             "WEB-BACKEND-2M",
@@ -170,6 +200,55 @@ fn made_up_issues() -> Vec<IssueRecord> {
             Ignored,
         ),
     ]
+}
+
+fn hours_ago(hours: u64) -> String {
+    let hours = i64::try_from(hours).expect("a small number");
+    Timestamp::from_second(unix_now() - hours * 3_600)
+        .expect("a valid time")
+        .to_string()
+}
+
+/// What Sentry answers: six unresolved issues of several people and six resolved ones of the user.
+fn made_up_sentry_issues() -> Vec<Issue> {
+    let assignees: [Option<Assignee>; 6] = [
+        Some(sample_person("Ada Example")),
+        Some(sample_person("Robin Vale")),
+        None,
+        Some(sample_team("platform")),
+        Some(sample_person("Maximiliana Featherstone-Hargreaves")),
+        Some(sample_person("Cleo Marsh")),
+    ];
+    made_up_issues()
+        .into_iter()
+        .zip((1..=12).rev())
+        .enumerate()
+        .map(|(position, (record, issue_number))| {
+            let (sentry_status, assignee) = match assignees.get(position) {
+                Some(assignee) => (SentryStatus::Unresolved, assignee.clone()),
+                None => (SentryStatus::Resolved, record.assignee),
+            };
+            Issue {
+                id: if position == 0 {
+                    issue_number.to_string()
+                } else {
+                    format!("9{issue_number}")
+                },
+                short_id: record.short_id,
+                title: record.title,
+                culprit: None,
+                project: record.project,
+                permalink: record.permalink,
+                level: record.level,
+                count: record.event_count,
+                user_count: record.user_count,
+                first_seen: record.first_seen,
+                last_seen: record.last_seen,
+                sentry_status: Some(sentry_status),
+                assignee,
+            }
+        })
+        .collect()
 }
 
 fn save_issues(data_dir: &Path, records: Vec<IssueRecord>) {
@@ -190,6 +269,7 @@ fn save_issues(data_dir: &Path, records: Vec<IssueRecord>) {
     let state = AppState {
         baselined: true,
         issues,
+        ..AppState::default()
     };
     state.save(data_dir).expect("save the made-up issues");
 }
@@ -220,7 +300,7 @@ fn render_window(
         ..Settings::default()
     };
     let issue_source = FakeIssueSource {
-        issues: (1..=12).map(|number| sample_issue(&number.to_string())).collect(),
+        issues: made_up_sentry_issues(),
         fail_with: None,
     };
     let secret_store = Arc::new(FakeSecretStore {

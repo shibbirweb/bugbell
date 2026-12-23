@@ -5,16 +5,33 @@ use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 use ureq::Agent;
 
+use crate::actions::filter_issues::{IssueListing, sentry_query};
 use crate::config::settings::Settings;
-use crate::models::issue::Issue;
+use crate::models::issue::{Assignee, AssigneeKind, Issue, SentryStatus};
 use crate::support::errors::AppError;
 
-/// Where the assigned issues come from: the Sentry REST API in the app, a fake in tests.
+/// Where the issues come from: the Sentry REST API in the app, a fake in tests.
 pub trait IssueSource {
+    /// Every unresolved issue assigned to the token's user, for the background check.
     fn fetch_assigned(&self, settings: &Settings, token: &str) -> Result<Vec<Issue>, AppError>;
+
+    /// One page of a list only the Issue window shows; `cursor` comes from the page before.
+    fn fetch_page(
+        &self,
+        settings: &Settings,
+        token: &str,
+        listing: &IssueListing,
+        cursor: Option<&str>,
+    ) -> Result<IssuePage, AppError>;
 }
 
-/// Lists the token user's unresolved assigned issues through the Sentry REST API. Only sends GET requests.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct IssuePage {
+    pub issues: Vec<Issue>,
+    pub next_cursor: Option<String>,
+}
+
+/// Lists issues through the Sentry REST API. Only sends GET requests.
 pub struct SentryClient {
     agent: Agent,
 }
@@ -40,6 +57,55 @@ impl Default for SentryClient {
 
 impl IssueSource for SentryClient {
     fn fetch_assigned(&self, settings: &Settings, token: &str) -> Result<Vec<Issue>, AppError> {
+        let max_pages = 5;
+        let mut issues = Vec::new();
+        let mut cursor: Option<String> = None;
+        for _ in 0..max_pages {
+            let mut query = vec![
+                ("query", "is:unresolved assigned:me".to_string()),
+                ("statsPeriod", "90d".to_string()),
+                ("limit", "100".to_string()),
+            ];
+            query.extend(cursor.map(|cursor| ("cursor", cursor)));
+            let page = self.get_issues(settings, token, query)?;
+            issues.extend(page.issues);
+            cursor = page.next_cursor;
+            if cursor.is_none() {
+                break;
+            }
+        }
+        Ok(issues)
+    }
+
+    fn fetch_page(
+        &self,
+        settings: &Settings,
+        token: &str,
+        listing: &IssueListing,
+        cursor: Option<&str>,
+    ) -> Result<IssuePage, AppError> {
+        let Some(sentry_query) = sentry_query(listing, settings) else {
+            return Ok(IssuePage::default());
+        };
+        let mut query = vec![
+            ("query", sentry_query.search_text),
+            ("statsPeriod", "90d".to_string()),
+            ("sort", "date".to_string()),
+            ("limit", settings.issues_per_load.to_string()),
+        ];
+        query.extend(sentry_query.projects.into_iter().map(|project| ("project", project)));
+        query.extend(cursor.map(|cursor| ("cursor", cursor.to_string())));
+        self.get_issues(settings, token, query)
+    }
+}
+
+impl SentryClient {
+    fn get_issues(
+        &self,
+        settings: &Settings,
+        token: &str,
+        query: Vec<(&'static str, String)>,
+    ) -> Result<IssuePage, AppError> {
         let org_slug = settings.org_slug.trim();
         if org_slug.is_empty() {
             return Err(AppError::MissingOrgSlug);
@@ -49,43 +115,12 @@ impl IssueSource for SentryClient {
             settings.sentry_base_url.trim().trim_end_matches('/'),
             encode_path_segment(org_slug),
         );
-        let max_pages = 5;
-        let mut issues = Vec::new();
-        let mut cursor: Option<String> = None;
-        for _ in 0..max_pages {
-            let page = self.fetch_page(&issues_url, org_slug, token, cursor.as_deref())?;
-            issues.extend(page.issues);
-            cursor = page.next_cursor;
-            if cursor.is_none() {
-                break;
-            }
-        }
-        Ok(issues)
-    }
-}
-
-struct IssuePage {
-    issues: Vec<Issue>,
-    next_cursor: Option<String>,
-}
-
-impl SentryClient {
-    fn fetch_page(
-        &self,
-        issues_url: &str,
-        org_slug: &str,
-        token: &str,
-        cursor: Option<&str>,
-    ) -> Result<IssuePage, AppError> {
         let mut request = self
             .agent
-            .get(issues_url)
-            .header("Authorization", format!("Bearer {token}"))
-            .query("query", "is:unresolved assigned:me")
-            .query("statsPeriod", "90d")
-            .query("limit", "100");
-        if let Some(cursor) = cursor {
-            request = request.query("cursor", cursor);
+            .get(&issues_url)
+            .header("Authorization", format!("Bearer {token}"));
+        for (name, value) in query {
+            request = request.query(name, value);
         }
         let mut response = request.call().map_err(|error| AppError::SentryNetwork {
             message: error.to_string(),
@@ -200,6 +235,10 @@ struct SentryIssueJson {
     last_seen: Option<String>,
     #[serde(deserialize_with = "lenient")]
     project: Option<SentryProjectJson>,
+    #[serde(deserialize_with = "lenient")]
+    status: Option<SentryStatus>,
+    #[serde(deserialize_with = "lenient")]
+    assigned_to: Option<SentryAssigneeJson>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -207,6 +246,36 @@ struct SentryIssueJson {
 struct SentryProjectJson {
     #[serde(deserialize_with = "lenient")]
     slug: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct SentryAssigneeJson {
+    #[serde(rename = "type", deserialize_with = "lenient")]
+    kind: Option<AssigneeKind>,
+    #[serde(deserialize_with = "lenient")]
+    id: Option<LooseText>,
+    #[serde(deserialize_with = "lenient")]
+    name: Option<String>,
+    #[serde(deserialize_with = "lenient")]
+    email: Option<String>,
+}
+
+impl SentryAssigneeJson {
+    /// `None`, so unassigned, when Sentry sent neither a name nor an email.
+    fn into_assignee(self) -> Option<Assignee> {
+        let email = self.email.filter(|email| !email.trim().is_empty());
+        let name = self
+            .name
+            .filter(|name| !name.trim().is_empty())
+            .or_else(|| email.clone())?;
+        Some(Assignee {
+            kind: self.kind.unwrap_or(AssigneeKind::User),
+            id: self.id.map(LooseText::into_text).unwrap_or_default(),
+            name,
+            email,
+        })
+    }
 }
 
 fn lenient<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
@@ -260,6 +329,8 @@ impl SentryIssueJson {
             user_count: self.user_count.and_then(LooseText::into_number),
             first_seen: self.first_seen,
             last_seen: self.last_seen,
+            sentry_status: self.status,
+            assignee: self.assigned_to.and_then(SentryAssigneeJson::into_assignee),
         })
     }
 }

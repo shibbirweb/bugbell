@@ -344,8 +344,8 @@ impl BugbellServer {
     }
 
     #[tool(
-        description = "Set an issue's status in Bugbell: later (snooze), ignore, or handled. Changes nothing in \
-                          Sentry."
+        description = "Set an issue's status in Bugbell: later (snooze), ignore, or handled (listed as opened). \
+                          Changes nothing in Sentry."
     )]
     fn set_status(&self, Parameters(params): Parameters<StatusParams>) -> Result<CallToolResult, McpError> {
         Ok(json_result(self.tools.set_status(
@@ -414,7 +414,7 @@ fn is_listed(filter: IssueFilter, status: IssueStatus) -> bool {
     }
 }
 
-/// Handled is what the app records once a session was opened for the issue.
+/// Handled saves what the app records once a session was opened for the issue, which the Issue window calls Opened.
 fn status_action(status: StatusChange) -> Action {
     match status {
         StatusChange::Later => Action::Later,

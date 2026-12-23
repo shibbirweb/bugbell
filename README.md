@@ -29,7 +29,7 @@ bar, and the windows follow your system's light or dark mode. The issues in thes
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="resources/readme/issues-dark.png">
-    <img src="resources/readme/issues-light.png" width="800" alt="The Issue window: the assigned issues on the left, and on the right the prompt for the selected one with the buttons that start Claude Code">
+    <img src="resources/readme/issues-light.png" width="800" alt="The Issue window: everyone's issues with their assignees on the left, and on the right the prompt for the selected one with the buttons that start Claude Code">
   </picture>
 </p>
 
@@ -64,10 +64,26 @@ to play it step by step.</p>
    mapped to that Sentry project. Or, if you prefer, it opens a new Claude Code session in Claude Desktop.
 
 On the very first check Bugbell only records the issues already assigned to you, without notifying, so you do not get
-a burst of alerts for old work. They are still within reach: the Issue window has a **New** and an **All assigned**
-view, and All assigned lists every issue assigned to you, newest first with its status, so you can act on any of them.
-Both views list a page at a time (the **Issues per load** setting, 10 by default), with a **Show more** button under the
-list that says how many are left. Only the list pages: every check still reads all your assigned issues from Sentry.
+a burst of alerts for old work. They are still within reach in the Issue window, which has four views:
+
+| View | What it lists |
+|---|---|
+| **New** | The issues that wait for you, oldest first |
+| **Mine** | Every unresolved issue assigned to you, newest first with its badge |
+| **Everyone** | All unresolved issues of the projects mapped in Settings |
+| **Resolved** | Issues assigned to you that are resolved in Sentry, from the last 90 days |
+
+Each issue shows who it is assigned to, whether it is resolved in Sentry, how often it happened, how many users it hit,
+and when it was first and last seen. Bugbell's own badge next to it says what happened here: **New**, **Snoozed**,
+**Ignored**, **Opened** (Claude was opened for it) or **Seen** (it was already assigned at the first check).
+
+The views list a page at a time (the **Issues per load** setting, 10 by default), with a **Show more** button under the
+list. Everyone and Resolved are read from Sentry only when you open them, refresh them or ask for more. They never
+notify or count: every check still reads only the issues assigned to you, all of them.
+
+Every view has a filter by project. Everyone also has one by assignee: anyone, you, unassigned, or a person or team by
+name, taken from the issues loaded so far. Filters only change what the window lists, never the count in the menu bar
+or the notifications.
 
 ## Actions
 
@@ -223,7 +239,7 @@ web-frontend = /path/to/web-frontend
 | Item | What it does |
 |---|---|
 | Status line | "Watching, 2 new", "Paused", "Set up in Settings" or the last error |
-| Review issues | Says how many issues are new and opens the Issue window with them; **All assigned** shows every issue assigned to you |
+| Review issues | Says how many issues are new and opens the Issue window with them; the other views show all of yours, everyone's and the resolved ones |
 | Check now | Checks Sentry right away |
 | Pause or Resume | Pause stops all checks until you resume |
 | Prompt templates... | Opens the template editor |
@@ -248,7 +264,7 @@ Then, in any Claude Code session, ask what is new. Claude can use these tools:
 | `check_now` | Checks Sentry now, with the same rules as the menu bar app |
 | `list_templates` | Lists the prompt templates: the built-ins and your own, with their ids |
 | `get_prompt` | Returns the prompt for an issue and a template id (`verify`, `reproduce`, `plan`, `fix`, `open` or one of your own), filled in the same way as the Issue window |
-| `set_status` | Marks an issue later, ignored or handled |
+| `set_status` | Marks an issue later, ignored or handled (shown as Opened in the Issue window) |
 
 The MCP mode never opens a terminal, never changes anything in Sentry and never returns your token. Claude works in
 the session you are already in. The menu bar app and the MCP server share the same state file safely, so both see the
@@ -277,7 +293,10 @@ prompts), and on Windows to `%APPDATA%\shibbirweb\bugbell\config\` (settings and
 
 - Bugbell only sends GET requests to the Sentry server you configured. It never writes to Sentry.
 - The token lives only in the system keychain. It is never written to a file, logged or returned over MCP.
-- Issue titles, short ids and links are kept in `state.json`, and prompts in `prompts/`, on your machine only.
+- Your own issues (titles, links, counts, times and your name as the assignee) are kept in `state.json`, and prompts in
+  `prompts/`, on your machine only.
+- Other people's names and issues are only held in memory while the Issue window is open. When you open Claude for one of
+  them, Bugbell saves its Sentry id and the prompt.
 - Bugbell sends nothing anywhere else: no analytics, no telemetry.
 
 ## Building

@@ -1,6 +1,8 @@
 pub mod build_prompt;
 pub mod check_connection;
 pub mod describe_issue;
+pub mod filter_issues;
+pub mod list_sentry_issues;
 pub mod page_issue_list;
 pub mod reconcile_assignments;
 pub mod settings_form;

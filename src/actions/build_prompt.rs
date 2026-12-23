@@ -110,6 +110,8 @@ pub fn preview_issue() -> Issue {
         user_count: Some(37),
         first_seen: Some("2026-12-02T08:14:09Z".to_string()),
         last_seen: Some("2026-12-18T16:41:55Z".to_string()),
+        sentry_status: None,
+        assignee: None,
     }
 }
 

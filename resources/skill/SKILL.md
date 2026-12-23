@@ -20,7 +20,7 @@ resolves, assigns or edits anything there, and none opens a terminal. The work h
 | `get_issue` | Read everything Bugbell stores about one issue, by `issue_id`. |
 | `list_templates` | List the prompt templates: the built-ins (`verify`, `reproduce`, `plan`, `fix`, `open`) and the user's own, with `template_id` and `name`. |
 | `get_prompt` | Get the task prompt for an issue: `issue_id`, `action` (a `template_id` from `list_templates`, built-in or the user's own), optional `note`. The template's placeholders (`{link}`, `{repo}`, `{note}` and others) come back filled in. |
-| `set_status` | Set an issue to `later` (snooze), `ignore` or `handled` in Bugbell. Changes nothing in Sentry. |
+| `set_status` | Set an issue to `later` (snooze), `ignore` or `handled` (listed as `opened`) in Bugbell. Changes nothing in Sentry. |
 
 With the server added as `bugbell`, the tools appear as `mcp__bugbell__<tool>`.
 
