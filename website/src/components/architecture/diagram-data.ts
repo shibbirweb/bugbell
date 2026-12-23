@@ -372,7 +372,7 @@ export const cases: {
       },
       {
         conn: "c-issue-to-claude-code",
-        caption: "Bugbell saves the prompt and opens a terminal running Claude Code with it.",
+        caption: "Bugbell saves the prompt and opens a terminal running Claude Code with it. It can open Claude Desktop instead.",
       },
       {
         conn: "c-claude-code-to-repo",

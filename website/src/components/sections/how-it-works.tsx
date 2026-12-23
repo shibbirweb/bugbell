@@ -27,7 +27,7 @@ const steps = [
   },
   {
     title: "Claude starts in the right repo",
-    text: "A terminal opens in the folder you mapped to that Sentry project, with Claude Code and your prompt.",
+    text: "A terminal opens in the folder you mapped to that Sentry project, with Claude Code and your prompt. Or it opens in Claude Desktop, if you prefer.",
     icon: SquareTerminal,
   },
 ];

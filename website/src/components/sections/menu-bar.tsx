@@ -6,11 +6,11 @@ import { assetPath } from "@/lib/site";
 import { cn } from "@/lib/utils";
 
 const menuItems = [
-  "2 issues waiting",
-  "WEB-1A TypeError: Cannot read properties...",
-  "API-7C Timeout calling the payments service",
+  "Watching, 2 new",
+  "Review issues (2 new)",
   "Check now",
   "Pause",
+  "Prompt templates...",
   "Settings...",
   "Quit Bugbell",
 ];
@@ -34,7 +34,7 @@ export function MenuBar() {
                     "truncate rounded-md px-2.5 py-1.5",
                     itemIndex === 0 ? "text-xs font-semibold text-muted-foreground" : "",
                     itemIndex === 1 ? "bg-accent text-accent-foreground" : "",
-                    itemIndex === 3 || itemIndex === 6 ? "mt-1 border-t pt-2" : "",
+                    itemIndex === 1 || itemIndex === 4 || itemIndex === 6 ? "mt-1 border-t pt-2" : "",
                   )}
                 >
                   {menuItem}
@@ -45,7 +45,7 @@ export function MenuBar() {
           <BlurFade inView delay={0.1}>
             <MenuBarPreview isDark />
             <p className="mt-6 text-center text-sm text-muted-foreground md:text-left">
-              The same icon on a dark menu bar. A preview drawn for this page: screenshots come with the first release.
+              The same icon on a dark menu bar. A preview drawn for this page, not a screenshot.
             </p>
           </BlurFade>
         </div>

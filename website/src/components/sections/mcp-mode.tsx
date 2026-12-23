@@ -3,7 +3,7 @@ import { BlurFade } from "@/components/magicui/blur-fade";
 import { BorderBeam } from "@/components/magicui/border-beam";
 import { SectionHeading } from "@/components/section-heading";
 
-const addCommand = "claude mcp add bugbell -- /Applications/Bugbell.app/Contents/MacOS/bugbell mcp";
+const addCommand = "claude mcp add --scope user bugbell -- /Applications/Bugbell.app/Contents/MacOS/bugbell mcp";
 
 const tools = [
   {
@@ -19,8 +19,12 @@ const tools = [
     text: "poll Sentry right away",
   },
   {
+    name: "list_templates",
+    text: "the prompt templates, yours included",
+  },
+  {
     name: "get_prompt",
-    text: "the prompt for an action",
+    text: "the prompt for a template",
   },
   {
     name: "set_status",
@@ -49,7 +53,7 @@ export function McpMode() {
             </div>
             <pre className="overflow-x-auto px-4 py-4 font-mono text-[13px] leading-relaxed">
               <code>
-                <span className="text-chime">claude</span> mcp add bugbell -- \{"\n"}
+                <span className="text-chime">claude</span> mcp add --scope user bugbell -- \{"\n"}
                 {"  "}/Applications/Bugbell.app/Contents/MacOS/bugbell mcp
               </code>
             </pre>

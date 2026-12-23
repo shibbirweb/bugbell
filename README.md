@@ -6,7 +6,7 @@
 
 <p align="center">Rings when a Sentry issue lands on you, then hands it to Claude Code.</p>
 
-<p align="center"><a href="https://shibbirweb.github.io/bugbell/">Website (coming soon)</a></p>
+<p align="center"><a href="https://shibbirweb.github.io/bugbell/">Website</a></p>
 
 <p align="center">
   <img src="resources/readme/menu-bar.svg" width="360" alt="The Bugbell icon with a count of 2 in a light and a dark menu bar">
@@ -139,14 +139,21 @@ uses the built-ins without changing the file.
 ## Install
 
 Download the zip for your Mac from the [latest GitHub release](https://github.com/shibbirweb/bugbell/releases/latest),
-unzip it and move `Bugbell.app` to `Applications`. Release builds are for Apple Silicon and Intel Macs; Windows and
-Linux builds come later.
+unzip it and move `Bugbell.app` to `Applications`. Windows and Linux builds come later.
 
-<!-- part 9: exact release file names -->
+| Your Mac | File |
+|---|---|
+| Apple Silicon | `Bugbell-0.0.0-macos-arm64.zip` |
+| Intel | `Bugbell-0.0.0-macos-x86_64.zip` |
+| Either one (a larger download) | `Bugbell-0.0.0-macos-universal.zip` |
 
-**First open on macOS.** Bugbell is signed ad hoc, not notarized by Apple, so macOS blocks the first open. Open it once,
-then go to **System Settings > Privacy & Security** and click **Open Anyway** next to the Bugbell message. Or remove
-the quarantine flag in a terminal:
+Each zip has a `.sha256` file next to it. To check a download, run `shasum -a 256 -c <file>.zip.sha256` in the folder
+that holds both.
+
+**First open on macOS.** Bugbell is signed ad hoc, not notarized by Apple, so macOS blocks the first open. Open it once
+and click **Done** in the warning, then go to **System Settings > Privacy & Security**, click **Open Anyway** next to
+the Bugbell message and confirm with your password. macOS offers that button for about an hour after you tried to open
+the app. Or remove the quarantine flag in a terminal:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/Bugbell.app
@@ -232,8 +239,6 @@ state, settings and token. Add it to Claude Code once:
 claude mcp add --scope user bugbell -- /Applications/Bugbell.app/Contents/MacOS/bugbell mcp
 ```
 
-<!-- part 9: confirm the binary path inside the release app -->
-
 Then, in any Claude Code session, ask what is new. Claude can use these tools:
 
 | Tool | What it does |
@@ -317,9 +322,19 @@ Some desktops (GNOME among them) show tray icons only with an AppIndicator exten
 
 ## Releasing
 
-<!-- part 9: release notes from part 8 (Release workflow, CHANGELOG) -->
+Releases are made only by the Release workflow in GitHub Actions; nothing is released by hand.
 
-Releases are built by the GitHub Actions Release workflow from `CHANGELOG.md`.
+1. As you work, add a line for every user-visible change under `## [Unreleased]` in `CHANGELOG.md`, in `### Features`
+   or `### Fixes`.
+2. Open the repository's **Actions** tab, choose **Release**, click **Run workflow** on `main` and pick `patch`,
+   `minor` or `major`.
+3. The workflow does the rest: it bumps the version in `Cargo.toml`, turns the Unreleased section into the new
+   version's section, commits and tags `chore(release): vX.Y.Z`, builds the macOS zips (Apple Silicon, Intel and
+   universal, each with a SHA-256 file) and publishes the GitHub release with that CHANGELOG section as its notes.
+
+If a run fails after the tag was pushed, nothing is published yet. Choose **Re-run failed jobs** on that run (the usual
+cause is that GitHub had no Apple Silicon Mac free), or run the workflow again: it finishes the same version instead
+of bumping again.
 
 ## License
 

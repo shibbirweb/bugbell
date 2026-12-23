@@ -67,5 +67,3 @@ depends on, come with its source on crates.io.
 | `tokio` | 1.54.2 | MIT |
 | `schemars` | 1.2.3 | MIT |
 | `auto-launch` | 0.6.1 | MIT |
-
-<!-- part 9: re-check this table against the final Cargo.lock -->
