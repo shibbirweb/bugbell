@@ -15,7 +15,7 @@ pub enum PollCommand {
     CheckNow,
     Pause,
     Resume,
-    SettingsChanged(Settings),
+    SettingsChanged(Box<Settings>),
     Quit,
 }
 
@@ -66,7 +66,7 @@ fn run_poll_loop(
                 was_paused
             }
             Ok(PollCommand::SettingsChanged(new_settings)) => {
-                settings = new_settings;
+                settings = *new_settings;
                 true
             }
             Ok(PollCommand::Quit) | Err(RecvTimeoutError::Disconnected) => return,

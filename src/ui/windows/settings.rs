@@ -184,7 +184,7 @@ impl SettingsWindow {
 
         let context = cx.global_mut::<UiContext>();
         context.watcher.update_settings(settings.clone());
-        context.send_poll_command(PollCommand::SettingsChanged(settings.clone()));
+        context.send_poll_command(PollCommand::SettingsChanged(Box::new(settings.clone())));
         if let Err(error) = sync_login_item(context.login_item.as_ref(), settings.start_at_login) {
             return Some(Status::new(Tone::Warning, format!("Settings saved, but {error}")));
         }
@@ -239,7 +239,9 @@ impl SettingsWindow {
         let context = cx.global::<UiContext>();
         let status = match context.services.secret_store.delete_token() {
             Ok(()) => {
-                context.send_poll_command(PollCommand::SettingsChanged(context.watcher.settings().clone()));
+                context.send_poll_command(PollCommand::SettingsChanged(Box::new(
+                    context.watcher.settings().clone(),
+                )));
                 Status::new(Tone::Neutral, "Token removed from the keychain.")
             }
             Err(error) => Status::new(Tone::Error, error.to_string()),

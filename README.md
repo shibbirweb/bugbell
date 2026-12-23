@@ -115,8 +115,8 @@ comes back.
 
 ### Notifications
 
-A click on a notification opens the Issue window on its issue, or on **New** when it is about several. The notification
-says why it came:
+A click on a notification opens the Issue window on its issue, also when a filter hides it in the list, or on **New**
+when it is about several. Your filters stay as they are. The notification says why it came:
 
 | It says | When |
 |---|---|

@@ -2,8 +2,9 @@
 
 use std::fs;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
+use app::actions::filter_issues::{FilterField, IssueFilters, IssueView};
 use app::config::quiet_hours::{QuietHours, TimeOfDay};
 use app::config::settings::{OpenClaudeIn, ProjectMapping, Settings};
 use app::models::history::StartedSession;
@@ -26,6 +27,15 @@ impl NotificationTest {
     }
 
     fn with_settings(statuses: &[IssueStatus], settings: Settings, cx: &mut TestAppContext) -> NotificationTest {
+        NotificationTest::with_source(statuses, settings, FakeIssueSource::default(), cx)
+    }
+
+    fn with_source(
+        statuses: &[IssueStatus],
+        settings: Settings,
+        issue_source: FakeIssueSource,
+        cx: &mut TestAppContext,
+    ) -> NotificationTest {
         let temp = TempDir::new("notification-window");
         let issues = statuses
             .iter()
@@ -46,8 +56,10 @@ impl NotificationTest {
         let (context, _) = ui_context(
             temp.path(),
             settings,
-            FakeIssueSource::default(),
-            Arc::new(FakeSecretStore::default()),
+            issue_source,
+            Arc::new(FakeSecretStore {
+                token: Mutex::new(Some("test-token".to_string())),
+            }),
             Arc::new(FakeLoginItem::default()),
         );
         cx.update(|cx| install(context, cx));
@@ -383,4 +395,107 @@ fn a_snoozed_issue_from_a_notification_can_still_be_opened(cx: &mut TestAppConte
 
 fn saved_state(folder: &Path) -> String {
     fs::read_to_string(folder.join("state.json")).unwrap()
+}
+
+fn prompt(window: &Window) -> String {
+    window.find_by_label("Prompt").value().unwrap_or_default().to_string()
+}
+
+fn settings_with_new_filters(filters: IssueFilters) -> Settings {
+    let mut settings = Settings {
+        org_slug: "acme".to_string(),
+        projects: vec![ProjectMapping {
+            sentry_project: "web-backend".to_string(),
+            repo_path: "/path/to/repo".into(),
+        }],
+        ..Settings::default()
+    };
+    settings.issue_views.choices_mut(IssueView::New).filters = filters;
+    settings
+}
+
+/// Closes the window, which saves the filters, and checks that they are the ones from before.
+fn assert_filters_survive(settings: &Settings, cx: &mut TestAppContext) {
+    act(cx, |window, _| window.remove_window());
+    assert!(cx.windows().is_empty());
+    cx.update(|cx| assert_eq!(cx.global::<UiContext>().watcher.settings(), settings));
+}
+
+#[gpui_kit::test]
+fn an_issue_hidden_by_a_saved_filter_is_shown_and_the_filter_survives(cx: &mut TestAppContext) {
+    let mut filters = IssueFilters::default();
+    filters.toggle_value(FilterField::Priority, "high");
+    let settings = settings_with_new_filters(filters);
+    let test = NotificationTest::with_settings(&[IssueStatus::Pending; 3], settings.clone(), cx);
+    test.change_record("1", |record| record.priority = Some(Priority::High));
+
+    test.click_issue("2", cx);
+
+    act(cx, |window, _| {
+        assert!(prompt(window).contains("WEB-2"), "{}", prompt(window));
+        assert_eq!(window.find_all_by_role(Role::ListBoxOption).len(), 1);
+        assert_eq!(shown_issue(window), None);
+        assert!(window.try_find("filter-chips").is_some());
+        assert_eq!(
+            label_of("issue-status", window).as_deref(),
+            Some("Your search or filters hide this issue in the list.")
+        );
+    });
+
+    // One the filter lets through is shown with its row.
+    test.click_issue("1", cx);
+    act(cx, |window, _| {
+        assert_eq!(shown_issue(window).as_deref(), Some("WEB-1 TypeError: example 1"));
+        assert_eq!(label_of("issue-status", window), None);
+    });
+    assert_filters_survive(&settings, cx);
+}
+
+#[gpui_kit::test]
+fn an_issue_is_shown_while_sentry_still_answers_the_filter(cx: &mut TestAppContext) {
+    let settings = settings_with_new_filters(IssueFilters {
+        is_handled: Some(false),
+        ..IssueFilters::default()
+    });
+    let issue_source = FakeIssueSource {
+        issues: vec![sample_issue("1"), sample_issue("2"), sample_issue("3")],
+        matching_ids: Some(vec!["1".to_string(), "2".to_string()]),
+        ..FakeIssueSource::default()
+    };
+    let test = NotificationTest::with_source(&[IssueStatus::Pending; 3], settings.clone(), issue_source, cx);
+    test.open_window(cx);
+
+    for (issue_id, has_row) in [("2", true), ("3", false)] {
+        click("view-mine", cx);
+        click("issue-1", cx);
+        cx.update(|cx| {
+            windows::issues::open_from_notification(NotificationTarget::Issue(issue_id.to_string()), cx);
+        });
+        let window = cx.windows()[0];
+        // Nothing has been answered yet: the test decides when the other tasks run.
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(is_in_view("view-new", window));
+            assert!(window.find_all_by_role(Role::ListBoxOption).is_empty());
+            assert!(
+                prompt(window).contains(&format!("WEB-{issue_id}")),
+                "{}",
+                prompt(window)
+            );
+            assert_eq!(label_of("issue-status", window), None);
+        })
+        .unwrap();
+        cx.run_until_parked();
+
+        act(cx, |window, _| {
+            assert_eq!(window.find_all_by_role(Role::ListBoxOption).len(), 2);
+            assert!(
+                prompt(window).contains(&format!("WEB-{issue_id}")),
+                "{}",
+                prompt(window)
+            );
+            assert_eq!(shown_issue(window).is_some(), has_row);
+        });
+    }
+    assert_filters_survive(&settings, cx);
 }

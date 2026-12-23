@@ -150,7 +150,7 @@ fn save_writes_every_field_and_closes_the_window(cx: &mut TestAppContext) {
     assert_eq!(*test.login_item.changes.lock().unwrap(), vec![true]);
     assert_eq!(
         test.poll_commands.try_recv().unwrap(),
-        PollCommand::SettingsChanged(expected_settings)
+        PollCommand::SettingsChanged(Box::new(expected_settings))
     );
 }
 

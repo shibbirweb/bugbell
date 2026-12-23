@@ -70,7 +70,7 @@ fn paused_it_fetches_nothing_until_resumed() {
     setup.commands.send(PollCommand::CheckNow).unwrap();
     setup
         .commands
-        .send(PollCommand::SettingsChanged(acme_settings()))
+        .send(PollCommand::SettingsChanged(Box::new(acme_settings())))
         .unwrap();
     assert!(setup.has_no_report());
 
@@ -104,7 +104,7 @@ fn new_settings_are_used_at_once() {
 
     setup
         .commands
-        .send(PollCommand::SettingsChanged(acme_settings()))
+        .send(PollCommand::SettingsChanged(Box::new(acme_settings())))
         .unwrap();
 
     assert_eq!(setup.next_report(), Ok(vec![sample_issue("1")]));

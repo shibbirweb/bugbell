@@ -248,7 +248,8 @@ impl IssueWindow {
     }
 
     /// Shows what the user clicked in a notification: its issue, or the New view for several issues and for an issue that
-    /// is gone. An issue that is already on screen stays as it is, with the prompt the user may have edited.
+    /// is gone. An issue that is already on screen stays there, with the prompt the user may have edited. The filters stay
+    /// as they are: an issue they hide, or one that waits for Sentry's answer to them, is shown without its row.
     fn follow_notification(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if cx.global::<UiContext>().clicked_notification.is_none() {
             return;
@@ -260,11 +261,10 @@ impl IssueWindow {
         };
         let watcher = &cx.global::<UiContext>().watcher;
         let own_issues = watcher.assigned_issues().unwrap_or_default();
-        let status = own_issues
-            .iter()
+        let Some((_, record)) = own_issues
+            .into_iter()
             .find(|(own_issue_id, _)| *own_issue_id == issue_id)
-            .map(|(_, record)| record.status);
-        let Some(status) = status else {
+        else {
             self.switch_view(IssueView::New, window, cx);
             self.status = Some(Status::new(
                 Tone::Neutral,
@@ -273,21 +273,34 @@ impl IssueWindow {
             cx.notify();
             return;
         };
-        if self.is_shown(&issue_id) && self.position_of(&issue_id).is_some() {
+        let clicked_issue = tracked_issue(&issue_id, &record);
+        if self.is_shown(&issue_id) {
+            if self.position_of(&issue_id).is_none() {
+                self.shown_issue = Some(clicked_issue);
+            }
+            cx.notify();
             return;
         }
-        let view = if status == IssueStatus::Pending {
+        let view = if record.status == IssueStatus::Pending {
             IssueView::New
         } else {
             IssueView::Mine
         };
         self.switch_view(view, window, cx);
         self.list_up_to(&issue_id, cx);
-        if self.position_of(&issue_id).is_none() {
-            self.clear_filters(window, cx);
-            self.list_up_to(&issue_id, cx);
+        if self.position_of(&issue_id).is_some() {
+            self.select_issue(&issue_id, window, cx);
+            return;
         }
-        self.select_issue(&issue_id, window, cx);
+        self.show_issue(Some(clicked_issue), window, cx);
+        self.status = if self.sentry_list.is_loading() {
+            None
+        } else {
+            Some(Status::new(
+                Tone::Neutral,
+                "Your search or filters hide this issue in the list.",
+            ))
+        };
     }
 
     /// Lists as many issues as it takes to have this one in the list.
