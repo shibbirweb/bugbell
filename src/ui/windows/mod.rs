@@ -91,7 +91,7 @@ fn show<V: Render>(
         app_id: Some(crate::config::paths::APP_ID.to_string()),
         ..WindowOptions::default()
     };
-    let opening = gpui_kit::open_window(options, cx, |window, cx| {
+    let opening = gpui_kit::open_window(options, cx, move |window, cx| {
         theme::follow_system(window, cx);
         window
             .observe_window_appearance(|window, cx| theme::follow_system(window, cx))

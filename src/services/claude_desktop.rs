@@ -4,6 +4,7 @@ use std::process::Command;
 
 use crate::actions::build_prompt::safety_rules;
 use crate::actions::quote_sentry_data::shorten_data_blocks;
+use crate::services::opener::windows_link_command;
 use crate::services::terminal::CommandSpec;
 use crate::support::errors::AppError;
 
@@ -49,7 +50,11 @@ impl DesktopLauncher for ClaudeDesktop {
                 repo_path: repo_path.to_path_buf(),
             });
         }
-        let command_spec = desktop_open_command(self.desktop_os, &desktop_link(prompt, repo_path));
+        let link = match self.desktop_os {
+            DesktopOs::Windows => windows_desktop_link(prompt, repo_path),
+            DesktopOs::MacOs | DesktopOs::Linux => desktop_link(prompt, repo_path),
+        };
+        let command_spec = desktop_open_command(self.desktop_os, &link);
         let mut child = Command::new(&command_spec.program)
             .args(&command_spec.args)
             .spawn()
@@ -68,7 +73,24 @@ impl DesktopLauncher for ClaudeDesktop {
 /// both values URL-encoded. Claude Desktop cuts `q` at about 14,000 characters, so a longer prompt is shortened
 /// first.
 pub fn desktop_link(prompt: &str, repo_path: &Path) -> String {
-    let max_prompt_chars = 13_000;
+    link_with_prompt(prompt, repo_path, 13_000)
+}
+
+/// The same link, kept short enough for a Windows command line, which holds 32,767 characters. Encoding makes a prompt up
+/// to several times longer, so it is shortened until the link fits.
+pub fn windows_desktop_link(prompt: &str, repo_path: &Path) -> String {
+    let max_link_chars = 30_000;
+    let mut max_prompt_chars = 13_000;
+    loop {
+        let link = link_with_prompt(prompt, repo_path, max_prompt_chars);
+        if link.len() <= max_link_chars || max_prompt_chars < 1_000 {
+            return link;
+        }
+        max_prompt_chars = max_prompt_chars * 4 / 5;
+    }
+}
+
+fn link_with_prompt(prompt: &str, repo_path: &Path, max_prompt_chars: usize) -> String {
     format!(
         "claude://code/new?q={}&folder={}",
         url_encode(&shorten_prompt(prompt, max_prompt_chars)),
@@ -104,12 +126,11 @@ pub fn shorten_prompt(prompt: &str, max_chars: usize) -> String {
     )
 }
 
-/// The command that opens a link with the system opener. Windows uses `explorer`, because `cmd /c start` would
-/// split the link at its `&`.
+/// The command that opens a link with the system opener.
 pub fn desktop_open_command(desktop_os: DesktopOs, link: &str) -> CommandSpec {
     let program = match desktop_os {
         DesktopOs::MacOs => "open",
-        DesktopOs::Windows => "explorer",
+        DesktopOs::Windows => return windows_link_command(link),
         DesktopOs::Linux => "xdg-open",
     };
     CommandSpec {

@@ -4,7 +4,7 @@ use app::actions::build_prompt::{append_note, build_prompt, render_for_editing, 
 use app::config::templates::PromptTemplate;
 use app::models::event::{Breadcrumb, Event, EventException, EventTag, StackFrame};
 use app::services::claude_desktop::{
-    ClaudeDesktop, DesktopLauncher, DesktopOs, desktop_link, desktop_open_command, shorten_prompt,
+    ClaudeDesktop, DesktopLauncher, DesktopOs, desktop_link, desktop_open_command, shorten_prompt, windows_desktop_link,
 };
 use app::support::action::Action;
 use app::support::errors::AppError;
@@ -144,11 +144,30 @@ fn the_link_goes_to_the_system_opener_of_each_os() {
     let linux = desktop_open_command(DesktopOs::Linux, link);
 
     assert_eq!(mac.program, "open");
-    assert_eq!(windows.program, "explorer");
+    assert_eq!(windows.program, "rundll32");
+    assert_eq!(windows.args, ["url.dll,FileProtocolHandler", link]);
     assert_eq!(linux.program, "xdg-open");
-    for command_spec in [mac, windows, linux] {
+    for command_spec in [mac, linux] {
         assert_eq!(command_spec.args, vec![link.to_string()]);
     }
+}
+
+#[test]
+fn a_link_on_windows_fits_its_command_line_and_keeps_the_task() {
+    let issue = sample_issue("1");
+    let task = build_prompt(Action::Fix, &issue, Some(Path::new("/r")), Some("Be brief.")).unwrap();
+    let prompt = format!("{}\n{task}", "\u{65e5}\u{672c} \"x\" ".repeat(3_000));
+
+    let link = windows_desktop_link(&prompt, Path::new("/r"));
+
+    assert!(desktop_link(&prompt, Path::new("/r")).len() > 32_767);
+    assert!(link.len() <= 30_000, "{}", link.len());
+    assert!(link_values(&link).0.ends_with("Be brief."));
+    let short_prompt = "Fix it";
+    assert_eq!(
+        windows_desktop_link(short_prompt, Path::new("/r")),
+        desktop_link(short_prompt, Path::new("/r"))
+    );
 }
 
 #[test]
