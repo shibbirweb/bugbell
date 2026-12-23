@@ -239,7 +239,7 @@ Parallel runs (D21, D27): parts 3 and 4 may run at the same time after part 2, a
 - [x] Part 7c prompt templates (2026-12-19, merged into `main`)
 - [x] Part 7e list paging (2026-12-19, merged into `main`)
 - [x] Part 7d UI polish (dropped 2026-12-23, not merged: the windows are rebuilt in GPUI instead, D47)
-- [ ] Part 7f GPUI trial
+- [x] Part 7f GPUI trial (2026-12-23, go; branch `part-7f` is never merged)
 - [ ] Part 7g GPUI shell and Settings window
 - [ ] Part 7h GPUI Issue and Templates windows
 - [x] Part 8 release workflow (2026-12-18, merged into `main`)
@@ -298,6 +298,7 @@ Parallel runs (D21, D27): parts 3 and 4 may run at the same time after part 2, a
 - D47 (2026-12-23): part 7d is dropped and not merged; the GPUI work starts from `main` at `69b3f2e`. Branch `part-7d` stays as a reference for layout and for its small non-visual pieces, which part 7h brings over (issue level, events and users, the count in Review issues, the tray menu order). Reason: the user chose to skip 7d and plan GPUI.
 - D48 (2026-12-23): a trial (part 7f) comes before the switch, and the user decides on its results. Reason: GPUI draws on the GPU and may use more memory than the light app the user wants, it is before 1.0, and nobody has shown it working with `tray-icon` for this app.
 - D49 (2026-12-23): parts 7g and 7h share the branch `gpui`, one after the other, and it is merged into `main` once, after 7h. Reason: Slint and GPUI cannot share one event loop, and `main` must always hold a complete app; two parts keep each session short.
+- D50 (2026-12-23): go: Bugbell moves on with GPUI, so parts 7g and 7h run. The user's words, given in the advisor session and relayed to part 7f: "GPUI looks good". Reason: the look; the trial also showed that `tray-icon` works with GPUI, no full Xcode is needed, windows can be tested in CI, and idle memory is lower than with Slint (25.1M against 36.0M to 52.4M). Accepted cost to watch: an open window takes about 110M, peak 118.2M against 64.5M with Slint (F7f12).
 
 ## Handoff
 
@@ -308,9 +309,20 @@ Advisor (2026-12-19, written before compacting the advisor session):
 - Merged: part 7c (prompt templates, issue #14), squashed into one commit on 2026-12-19.
 - Merged: part 7e (list paging, issue #16), squashed into one commit on 2026-12-19.
 - Dropped: part 7d (UI polish, issue #15), on 2026-12-23 (D47). Branch `part-7d` (head `bb929ef`, CI green) stays on GitHub as a reference; never merge it.
-- Next: part 7f (GPUI trial, issue #17) in worktree `worktrees/part-7f`, branch `part-7f` from `main`, started on the user's word. After the user's go: parts 7g and 7h (issues #18, #19) in worktree `worktrees/gpui`, branch `gpui` from `main`, then the merge. Part 9 (final check, issue #9) runs alone, last.
+- Done: part 7f (GPUI trial, issue #17) on 2026-12-23 with a go (D50). Branch `part-7f` stays on GitHub and is never merged.
+- Next: part 7g (issue #18), then 7h (issue #19), both in worktree `worktrees/gpui`, branch `gpui` from `main`, then the merge. Part 9 (final check, issue #9) runs alone, last.
 - Standing user instructions: the user clicks through hands-on checks, guided one step at a time, and the session checks the saved files (D45); merge finished parts after their checks and CI; push `main` after merges; archive a part's session after its merge only when the user says so; remove merged worktrees; no local Rust builds (CI builds, `gh workflow run CI --ref <branch>` when GitHub has no Apple Silicon runner, never delete or force-push branches); scan for the private names in `private.local.md` before every push.
 - The user is running the CI build of `main` from `/tmp/bugbell-main/Bugbell.app`.
+
+Part 7f: (2026-12-23, done: go, D50)
+- Done: steps 1 to 6 and 8. Trial binary `gpui-trial` on branch `part-7f` (head `0c36d29`, pushed, not merged, CI green in run 51190858315). Results in F7f01 to F7f13. Step 7 is partly proven: the menu, open, close, reopen and Quit worked (F7f11).
+- Left for part 7g, to check with the user on the real app (F7f13): the notification seen on screen, typing and pasting by hand, Tab order, light and dark mode one by one, an open window coming to the front, no Dock icon.
+- Watch in parts 7g and 7h: memory with a window open is about 110M, peak 118.2M, against 64.5M with Slint (F7f12); idle after closing is 25.1M (F7f03). Measure both again on the real app.
+- Watch in parts 7g and 7h: Tab types a tab character in a GPUI Kit `Textarea` (F7f07), so the Projects editor, the prompt and the template body need their own Tab handling.
+- For a dependency change that needs new crates: if Cargo cannot find a version that crates.io has, resolve once with an empty temporary `CARGO_HOME` (F7f06).
+- Decisions: D50.
+- Files: branch only: `src/bin/gpui_trial.rs`, `scripts/bundle-trial-macos.sh`, `.github/workflows/ci.yml`, `Cargo.toml`, `Cargo.lock`. Plan: `facts.md`, README (Status, D50, this block), uncommitted for the advisor. No local Rust build, so no `target/` to clean.
+- Open questions: none.
 
 - Done: part 2 (2026-12-18), on `main` in the repository (not a worktree). Package moved to the Laravel Rust style layout (D18): `[lib] name = "app"`, `rustfmt.toml` (`max_width = 120`), spike UI moved to `resources/ui/app.slint` (`build.rs` points there), `src/lib.rs` declares `actions`, `config`, `models`, `services`, `support` and `testing` (no `jobs`, `console`, `ui` or `app.rs` yet: no files for them). `AGENTS.md` (commands, layout table, style, the confirmed "Rules" list) and `CLAUDE.md` (`@AGENTS.md`) written (D19). Pure core: `models/issue.rs` (Issue, IssueStatus, IssueRecord, AppState with `load`, `save`, `mark`, `pending_issues`), `config/settings.rs` (Settings with README defaults, ProjectMapping, `load`, `save`, `parse_project_mappings`, `format_project_mappings`), `config/paths.rs` (`AppPaths::resolve`, `prompts_dir`), `support/action.rs` (Action with `all`, `label`, `is_launch`), `support/errors.rs` (AppError: Io, CorruptFile, UnknownIssue, InvalidMapping, NoHomeDir; plain enum with Display, no thiserror), `support/json_file.rs` (missing file gives defaults, an invalid file is an error and is never rewritten, writes go to `<name>.<pid>.tmp` then rename), traits `IssueSource` (`services/sentry.rs`), `SecretStore` (`services/keychain.rs`), `Notifier` (`services/notifier.rs`), `Launcher` (`services/terminal.rs`), and `actions/reconcile_assignments.rs`. `src/testing.rs` has `TempDir`, `sample_issue`, `sample_record` and fakes for the four traits (FakeIssueSource with `fail_with`, FakeSecretStore, FakeNotifier, FakeLauncher; recorders behind `Mutex`). Local run (before D22 reached this part): 38 tests pass (`tests/reconcile.rs` 12, `tests/issue_state.rs` 12, `tests/settings.rs` 14), `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` clean (Terminal tab c1). Spike `main.rs` unchanged apart from `cargo fmt`, still builds. Facts F19 to F21.
 - Commit: `674eb90 feat:[#2] scaffold Bugbell in Laravel Rust layout with core model, state stores and reconcile` on `main` (repo-local identity, no AI credit), on top of the planner's `10d25ab`. It also carries part 1's files, which were untracked until now. Not pushed (the advisor's instruction for this part: never push). Tests and clippy passed before the commit; `cargo clean` ran just before it (`target/` is git-ignored).
