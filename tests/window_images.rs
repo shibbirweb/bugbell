@@ -40,6 +40,17 @@ fn main() {
             window.click("view-mine", cx);
             window.click("issue-12", cx);
         });
+        render(
+            "issues-badges",
+            made_up_issues(),
+            windows::issues::open,
+            |window, cx| {
+                window.click("view-mine", cx);
+                for _ in 0..6 {
+                    window.press("down", cx);
+                }
+            },
+        );
         render("issues-new", made_up_issues(), windows::issues::open, |window, cx| {
             window.click("issue-9", cx);
             window.click("copy-prompt", cx);
@@ -58,6 +69,7 @@ fn main() {
             windows::issues::open,
             |window, cx| {
                 window.resize(size(px(920.), px(560.)));
+                window.bounds_changed(cx);
                 window.click("view-everyone", cx);
             },
         );
