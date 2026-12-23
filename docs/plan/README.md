@@ -247,7 +247,7 @@ Parallel runs (D21, D27): parts 3 and 4 may run at the same time after part 2, a
 - [x] Part 7f GPUI trial (2026-12-23, go; branch `part-7f` is never merged)
 - [x] Part 7g GPUI shell and Settings window (2026-12-23, merged into `main` with 7h; the rest of the hands-on check is in part 9, D52)
 - [x] Part 7h GPUI Issue and Templates windows (2026-12-23, merged into `main`; the user's approval of the look is in part 9, D52)
-- [ ] Part 7i assignee, resolved issues and clearer badges (stopped at step 10: code written, not committed, not built)
+- [ ] Part 7i assignee, resolved issues and clearer badges (at step 10: the last push and its CI run are left)
 - [ ] Part 7j stack trace and event variables
 - [ ] Part 7k full issue details in the Issue window
 - [ ] Part 7l filters for every issue field
@@ -376,10 +376,10 @@ Part 9: (2026-12-23, not done: steps 1 to 4 done; the full test is paused at its
 - Files: `.github/workflows/{ci,release}.yml`, `README.md`, `AGENTS.md`, `THIRD_PARTY_NOTICES.md`, `website/src/` (five files). Plan: `README.md`, `facts.md`, `checks.md`, uncommitted for the advisor. No local Rust build.
 - Open questions: should the arm64 build also move to the Intel runner (cross-compiled)? A release otherwise waits for the same scarce arm64 runner, which was lost three times on this day (`main` once, `part-9` twice). Asked, not answered yet.
 
-Part 7i: (2026-12-23, not done: stopped at step 10, before the commit)
-- Done: steps 1 to 9 as code, tests and docs, except the new README screenshots, which come from the CI images. Everything is in `worktrees/part-9` on `part-9`, uncommitted, on top of `b7b56e4`. `cargo fmt --check` is clean and the private-name scan of the diff finds nothing. Nothing was compiled and no test has run: that needs CI.
-- Pushed on 2026-12-23 as `f2f4173`, after the user approved it in the part's session. CI run 51348376526.
-- Left: commit and push, get CI green with both Mac builds, look at the window images in light and dark (also `issues-everyone-small`), replace `resources/readme/issues-{light,dark}.png` with the Everyone images, tick Status.
+Part 7i: (2026-12-23, not done: the last push and its CI run are left)
+- Done: steps 1 to 9, committed as `f2f4173` on `part-9` (the user approved that command in the part session). CI run 51348376526: fmt, clippy, all 327 tests, the window images and the Intel build are green on the first try; the arm64 build had no runner yet.
+- Look: checked on the images of that run. Everyone, Resolved, Mine, New and the empty window look right, in light or dark or both. The image of the smallest size was cropped, not laid out again, and no image showed the badges Opened and Seen.
+- Left: push the fix of those two images together with the new README pictures (uncommitted in the worktree), look at `issues-everyone-small-*` and `issues-badges-*`, get both Mac builds green, tick Status.
 - How it works: New and Mine still come from `state.json`. Everyone and Resolved ask Sentry for one page when opened, on Show more, on Refresh and after saved settings change, never on a check. The issues live in memory in the window. `state.json` gains `opened_elsewhere` (ids only) and, on the user's own records, the assignee, the Sentry status and first and last seen. Filter names come from the loaded issues (F7i02).
 - Filters (D60), for part 7l: the state, the choices and the Sentry query are in one pure place, `src/actions/filter_issues.rs`. `IssueFilters` holds the choices, `keeps` filters saved records, `offered_in` drops what a view does not offer, `description` names the active filters, and `sentry_query` builds the search text and the project list. Every searched value goes through `quoted`, which quotes and escapes it; projects go into the `project` parameter. In the window, `render_filters` in `src/ui/windows/issues.rs` is the only spot with filter controls. Tests: `tests/filter_issues.rs`.
 - The project filter: New and Mine offer the projects of the user's own issues, Everyone the mapped ones, Resolved both plus those of the loaded issues. A choice a view does not offer is not applied there, but comes back in a view that has it.
