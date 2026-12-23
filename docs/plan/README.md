@@ -218,6 +218,7 @@ Keychain entry: service `bugbell`, account `sentry-token`.
 | 7f | #17 | `part-07f-gpui-trial.md` | A trial app on a branch (never merged) that checks GPUI with the tray, the look, memory and size, and ends with the user's go or no-go (D46, D48) |
 | 7g | #18 | `part-07g-gpui-shell-and-settings.md` | App shell, tray wiring, theme and Settings window on GPUI, on branch `gpui` (D49) |
 | 7h | #19 | `part-07h-gpui-issues-and-templates.md` | Issue and Templates windows on GPUI, Slint removed, README screenshots; the branch is then merged (D49) |
+| 7i | #20 | `part-07i-assignee-and-resolved.md` | Assignee, Sentry status, Everyone and Resolved views, assignee filter, clearer badges; on branch `part-9`, before the full test (D54, D55) |
 | 8 | #8 | `part-08-release-workflow.md` | Release workflow (D23): automatic version bump, CHANGELOG section as release notes, macOS arm64 and Intel zips; Windows and Linux jobs written but off |
 | 8b | #9 | `part-08b-readme-and-diagram.md` | README with logo header, LICENSE.md, THIRD_PARTY_NOTICES.md, logo SVGs, interactive diagram page and static SVG, Pages workflow (D27) |
 | 8c | #12 | `part-08c-landing-page.md` | Next.js static landing page in `website/` with shadcn/ui, Magic UI and Motion, deployed to GitHub Pages with the diagram at `/diagram/` (D28) |
@@ -242,6 +243,7 @@ Parallel runs (D21, D27): parts 3 and 4 may run at the same time after part 2, a
 - [x] Part 7f GPUI trial (2026-12-23, go; branch `part-7f` is never merged)
 - [x] Part 7g GPUI shell and Settings window (2026-12-23, merged into `main` with 7h; the rest of the hands-on check is in part 9, D52)
 - [x] Part 7h GPUI Issue and Templates windows (2026-12-23, merged into `main`; the user's approval of the look is in part 9, D52)
+- [ ] Part 7i assignee, resolved issues and clearer badges
 - [x] Part 8 release workflow (2026-12-18, merged into `main`)
 - [x] Part 8b README, license and diagram (2026-12-18, merged into `main`)
 - [x] Part 8c landing page (2026-12-18, merged into `main`)
@@ -301,6 +303,9 @@ Parallel runs (D21, D27): parts 3 and 4 may run at the same time after part 2, a
 - D50 (2026-12-23): go: Bugbell moves on with GPUI, so parts 7g and 7h run. The user's words, given in the advisor session and relayed to part 7f: "GPUI looks good". Reason: the look; the trial also showed that `tray-icon` works with GPUI, no full Xcode is needed, windows can be tested in CI, and idle memory is lower than with Slint (25.1M against 36.0M to 52.4M). Accepted cost to watch: an open window takes about 110M, peak 118.2M against 64.5M with Slint (F7f12).
 - D51 (2026-12-23): the rest of the hands-on check of part 7g happens once, on the complete app, at the end of part 7h. The user's words, given in the advisor session and relayed to part 7g: "complete the full app. then we will test". Reason: the user wants to test the finished app, not each part of it.
 - D52 (2026-12-23): the user's one full test moves to the end of part 9, just before the first release. Part 7h ends on green CI and checked window images, and `gpui` is merged into `main` without the user's hands-on check. Replaces the timing in D51. Reason: the user's words, "complete the full app. at last we will test just before the first release"; nothing is released from `main` until then.
+- D53 (2026-12-23): only the arm64 build uses the arm64 runner `macos-latest`. The x86_64 build and the universal bundle run on `macos-26-intel`, in the Release workflow and in CI, and CI now builds both Macs with the same targets as a release. Reason: GitHub often has no arm64 Mac free (F7h03), and the x86_64 release build had never been compiled anywhere. When GitHub retires the Intel images, move them back to `macos-latest` (F801).
+- D54 (2026-12-23): the Issue window shows the assignee and the Sentry status, gets a Resolved view (the user's own resolved issues) and lists everyone's unresolved issues in the mapped projects, with a filter by assignee. Notifications and the background check stay for the user's own issues only. Reason: the user asked during the full test to see who is assigned and whether an issue is resolved, chose "Add a Resolved tab" and "Everyone's", and added "also want filter option by assigned user" and "how many times issue occured, last seen, first seen etc i want".
+- D55 (2026-12-23): "Handled" becomes "Opened" (Claude was opened for the issue) and "Seen" (already assigned at the first check). Reason: the user asked what Handled means; it reads like resolved, and it also marked issues nobody had touched. The user chose "Opened and Seen".
 
 ## Handoff
 
@@ -314,8 +319,34 @@ Advisor (2026-12-19, written before compacting the advisor session):
 - Done: part 7f (GPUI trial, issue #17) on 2026-12-23 with a go (D50). Branch `part-7f` stays on GitHub and is never merged.
 - Done: part 7g (issue #18) on 2026-12-23, on branch `gpui`, not merged.
 - Merged: parts 7g and 7h (GPUI, issues #18 and #19), squashed into one commit on 2026-12-23. Slint is gone from `main`.
-- Next: part 9 (issue #9) alone, last, in worktree `worktrees/part-9`, branch `part-9` from `main`, once CI on `main` is green (the user asked for it in advance). It ends with the user's full test (D52); the first release is theirs to start.
+- In progress: part 9 (issue #9), branch `part-9`, head `b7b56e4`, CI green. Its full test is paused at step 1 for part 7i.
+- Next: part 7i (issue #20) in worktree `worktrees/part-9` on the same branch `part-9`. Then the part 9 session runs the full test from step 1 on the new build, and the advisor merges `part-9` into `main` when it passes (the user asked for that in advance). The first release is the user's to start.
 - Standing user instructions: the user clicks through hands-on checks, guided one step at a time, and the session checks the saved files (D45); merge finished parts after their checks and CI; push `main` after merges; archive a part's session after its merge only when the user says so; remove merged worktrees; no local Rust builds (CI builds, `gh workflow run CI --ref <branch>` when GitHub has no Apple Silicon runner, never delete or force-push branches); scan for the private names in `private.local.md` before every push.
+
+Part 9: (2026-12-23, not done: steps 1 to 4 done; the full test is paused at its step 1)
+- Done: steps 1, 2 and 4, and the reading of the Release workflow and of F7g08. README finished (file names, first open, Releasing, no markers left), third-party table checked, `AGENTS.md` layout brought up to date, website corrected (first open, `--scope user`, the sixth MCP tool, the real menu items, Claude Desktop), Release workflow made safer against a lost arm64 runner (D53).
+- State: branch `part-9`, head `b7b56e4`, pushed, not merged. The advisor committed and pushed it with the user's yes, after this session's permission check refused the commit. That yes covered this one commit: ask the user again before any fix is committed. CI run 51317226144: green (the arm64 build on its third attempt). The three app files are backed up in the session scratchpad. After the pause no Bugbell is running, `settings.json` and `templates.json` equal the backup, and `state.json` has the app's own check (level and counts filled in on all 85 records) plus one issue that went from pending to handled at 19:30:58 without a prompt file. No test step did that; it fits Open in Claude Desktop, most likely the user trying the app, so it was left as it is. Take a new backup before the test starts again. No app code in `src/` or `tests/` changed.
+- Paused: the full test started at 19:28 on the arm64 app of run 51317226144 and was paused by the advisor at its step 1, which the user had not answered. The user asked for changes to the Issue window first, as a new part on this same branch. The test starts again from step 1 on the new build, with that part's own checks added to the list below. This session changes nothing more in the worktree.
+- Left: step 5 with the user. The website changes build locally (C08); Pages builds and publishes them after the merge.
+- The full test with the user, in this order (back up the three files first; ask the user to quit other copies):
+  1. Start: only the bell, no window, no Dock icon. The tray menu, light and dark.
+  2. Settings: Tab through every field, Cancel, Escape, Return saves; Test connection shows the count.
+  3. F7g08: read the three numbers aloud, press + once on Issues per load, read all three again, Save; the session reads the file. Open Settings again, press - once on the same row, read all three, Save, and say whether the window closed. Wrong numbers on screen mean extra presses or a button bug; right numbers on screen with a wrong file mean a save bug; an unchanged file time means Save never ran.
+  4. Start at login, only if the user wants it.
+  5. Pause, then Resume, then Check now: menu texts, and `state.json` stays unchanged while paused.
+  6. A new issue: remove one record from `state.json` under the lock, with the user's yes, then Check now: one notification, count 1.
+  7. Issue window, look in light and dark, smallest size, New and All assigned, Show more, arrow keys, Tab, Escape.
+  8. Issue window: choose an action, type and paste in the prompt, add a note, Copy prompt, Open in Sentry; Check now leaves the text alone.
+  9. Real issue, the user picks it: Later, and it returns after the snooze (set to 1 minute for this).
+  10. Real issue, the user picks it: Ignore; the count follows and it stays away after Check now.
+  11. Real issue, opens Claude Code in the user's repository: Start in terminal by Return in the note, then Open in Claude Desktop; the prompt starts with the safety check. An unmapped project shows its warning.
+  12. Templates window: look, New template, Return saves, the variables, paste, the safety switch, Reset, Delete, Tab, Escape, smallest size; a saved template shows in an open Issue window.
+  13. `set_status` over MCP while the app runs: the tray and the Issue window follow.
+  14. The session measures memory with a window open and a minute after closing; then Quit.
+- Covered by tests, not by hand, because they would replace the saved token: first launch with no token, 401 and 404 messages (`tests/sentry.rs`, `tests/check_connection.rs`, `tests/settings_window.rs`; first launch was seen by hand in F705).
+- Decisions: D53. Facts F901 to F906. Checks C01 to C10.
+- Files: `.github/workflows/{ci,release}.yml`, `README.md`, `AGENTS.md`, `THIRD_PARTY_NOTICES.md`, `website/src/` (five files). Plan: `README.md`, `facts.md`, `checks.md`, uncommitted for the advisor. No local Rust build.
+- Open questions: should the arm64 build also move to the Intel runner (cross-compiled)? A release otherwise waits for the same scarce arm64 runner, which was lost three times on this day (`main` once, `part-9` twice). Asked, not answered yet.
 
 Part 7h: (2026-12-23, done; no hands-on check, D52)
 - Done: steps 1 to 8. Branch `gpui`, head `1aacff2`, 5 commits on `3791b6f`, pushed, not merged. The Issue and Templates windows are rebuilt on GPUI, Slint is gone, and `git grep -i slint` finds nothing outside `docs/plan/`.
