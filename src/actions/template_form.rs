@@ -1,6 +1,8 @@
 use crate::actions::build_prompt::{
-    placeholders, preview_issue, preview_repo_path, preview_value, render_for_editing, unknown_placeholders,
+    PlaceholderGroup, placeholders, preview_event, preview_issue, preview_repo_path, preview_value, render_for_editing,
+    unknown_placeholders,
 };
+use crate::actions::quote_sentry_data::block_content;
 use crate::config::templates::PromptTemplate;
 
 /// One row of the Templates window's variables panel.
@@ -9,6 +11,7 @@ pub struct VariableRow {
     pub placeholder: String,
     pub meaning: String,
     pub sample_value: String,
+    pub group: PlaceholderGroup,
 }
 
 /// What the Templates window shows for the text being edited: the prompt it gives for the sample issue, mapped to
@@ -19,7 +22,12 @@ pub fn preview_template(body: &str, include_safety_check: bool) -> String {
         include_safety_check,
         ..PromptTemplate::default()
     };
-    render_for_editing(&template, &preview_issue(), Some(preview_repo_path()))
+    render_for_editing(
+        &template,
+        &preview_issue(),
+        Some(preview_repo_path()),
+        Some(&preview_event()),
+    )
 }
 
 /// One row per placeholder: `{name}`, its meaning, and its value for the sample issue on one line (the window cuts
@@ -30,11 +38,11 @@ pub fn variable_rows() -> Vec<VariableRow> {
         .map(|placeholder| VariableRow {
             placeholder: format!("{{{}}}", placeholder.name),
             meaning: placeholder.meaning.to_string(),
-            sample_value: preview_value(placeholder.name)
-                .unwrap_or_default()
+            sample_value: block_content(&preview_value(placeholder.name).unwrap_or_default())
                 .split_whitespace()
                 .collect::<Vec<&str>>()
                 .join(" "),
+            group: placeholder.group,
         })
         .collect()
 }

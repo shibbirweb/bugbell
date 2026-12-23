@@ -3,13 +3,14 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use app::actions::build_prompt::preview_event;
 use app::config::settings::{ProjectMapping, Settings};
-use app::models::issue::{AppState, Assignee, Issue, IssueRecord, IssueStatus, SentryStatus};
+use app::models::issue::{AppState, Assignee, Issue, IssueRecord, IssueStatus, Priority, SentryStatus};
 use app::testing::{FakeIssueSource, FakeLoginItem, FakeSecretStore, TempDir, sample_person, sample_team, ui_context};
-use app::ui::{install, theme, unix_now, windows};
+use app::ui::{UiContext, install, theme, unix_now, windows};
 use gpui_kit::component::ThemeMode;
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AnyWindowHandle, App, AppContext as _, HeadlessAppContext, Window, px, size};
+use gpui_kit::{AnyWindowHandle, App, AppContext as _, HeadlessAppContext, ScrollDelta, Window, point, px, size};
 use jiff::Timestamp;
 
 fn main() {
@@ -81,8 +82,42 @@ fn main() {
                 window.click("view-resolved", cx);
             },
         );
+        render(
+            "issues-refreshed-small",
+            made_up_issues(),
+            windows::issues::open,
+            |window, cx| {
+                window.resize(size(px(920.), px(560.)));
+                window.bounds_changed(cx);
+                window.click("view-mine", cx);
+                window.click("issue-12", cx);
+                window.click("refresh-issue", cx);
+            },
+        );
+        render(
+            "issues-stack-trace",
+            made_up_issues(),
+            windows::issues::open,
+            |window, cx| {
+                use_stack_trace_template(cx);
+                window.click("view-mine", cx);
+                window.click("issue-12", cx);
+            },
+        );
         render("issues-empty", Vec::new(), windows::issues::open, |_, _| {});
         render("templates", Vec::new(), windows::templates::open, |_, _| {});
+        render(
+            "templates-event-variables",
+            Vec::new(),
+            windows::templates::open,
+            |window, cx| {
+                window.scroll(
+                    ("variable", 2_usize),
+                    ScrollDelta::Pixels(point(px(0.), px(-2_000.))),
+                    cx,
+                );
+            },
+        );
         render(
             "templates-custom",
             Vec::new(),
@@ -99,6 +134,16 @@ fn main() {
     }
 }
 
+fn use_stack_trace_template(cx: &mut App) {
+    let watcher = &mut cx.global_mut::<UiContext>().watcher;
+    let mut templates = watcher.templates().clone();
+    let body = "{link}\n\n{stacktrace}\n\n{breadcrumbs}\n\nFind the cause in {repo}, release {release}.";
+    templates
+        .update("verify", "Verify it's real", body, true)
+        .expect("a valid template");
+    watcher.update_templates(templates);
+}
+
 /// Issue ids count down from 12, the newest, so the Mine view lists them in this order.
 fn made_up_issues() -> Vec<IssueRecord> {
     let issue = |short_id: &str, title: &str, project: &str, level: &str, counts: (u64, u64), status: IssueStatus| {
@@ -109,6 +154,12 @@ fn made_up_issues() -> Vec<IssueRecord> {
             permalink: format!("https://acme.sentry.io/issues/{short_id}/"),
             status,
             level: Some(level.to_string()),
+            priority: match level {
+                "error" if counts.0 < 60 => Some(Priority::Medium),
+                "error" | "fatal" => Some(Priority::High),
+                "warning" => Some(Priority::Low),
+                _ => None,
+            },
             event_count: Some(counts.0),
             user_count: Some(counts.1),
             first_seen: Some(hours_ago(counts.0 * 2)),
@@ -252,6 +303,7 @@ fn made_up_sentry_issues() -> Vec<Issue> {
                 project: record.project,
                 permalink: record.permalink,
                 level: record.level,
+                priority: record.priority,
                 count: record.event_count,
                 user_count: record.user_count,
                 first_seen: record.first_seen,
@@ -313,6 +365,7 @@ fn render_window(
     };
     let issue_source = FakeIssueSource {
         issues: made_up_sentry_issues(),
+        events: [("12".to_string(), preview_event())].into(),
         fail_with: None,
     };
     let secret_store = Arc::new(FakeSecretStore {

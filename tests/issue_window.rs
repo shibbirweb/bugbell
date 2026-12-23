@@ -1,18 +1,20 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use app::actions::build_prompt::preview_event;
 use app::actions::filter_issues::{AssigneeFilter, IssueFilters, IssueListing, ListingScope};
 use app::config::settings::{OpenClaudeIn, ProjectMapping, Settings};
-use app::models::issue::{AppState, Assignee, Issue, IssueStatus, SentryStatus};
+use app::models::event::Event;
+use app::models::issue::{AppState, Assignee, Issue, IssueStatus, Priority, SentryStatus};
 use app::services::sentry::{IssuePage, IssueSource};
 use app::services::watcher::Watcher;
 use app::support::action::Action;
 use app::support::errors::AppError;
 use app::testing::{
-    FakeDesktopLauncher, FakeIssueSource, FakeLauncher, FakeLoginItem, FakeSecretStore, TempDir, sample_issue,
-    sample_person, sample_record, ui_context,
+    FakeDesktopLauncher, FakeIssueSource, FakeLauncher, FakeLinkOpener, FakeLoginItem, FakeSecretStore, TempDir,
+    sample_issue, sample_person, sample_record, ui_context,
 };
 use app::ui::{UiContext, install, windows};
 use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
@@ -24,6 +26,7 @@ struct IssueTest {
     temp: TempDir,
     launcher: Arc<FakeLauncher>,
     desktop_launcher: Arc<FakeDesktopLauncher>,
+    link_opener: Arc<FakeLinkOpener>,
     window: AnyWindowHandle,
 }
 
@@ -43,6 +46,7 @@ impl IssueTest {
         save_issues(temp.path(), statuses);
         let launcher = Arc::new(FakeLauncher::default());
         let desktop_launcher = Arc::new(FakeDesktopLauncher::default());
+        let link_opener = Arc::new(FakeLinkOpener::default());
         let (mut context, _) = ui_context(
             temp.path(),
             settings.clone(),
@@ -55,6 +59,7 @@ impl IssueTest {
         context.services.issue_source = issue_source;
         context.services.launcher = launcher.clone();
         context.services.desktop_launcher = desktop_launcher.clone();
+        context.services.link_opener = link_opener.clone();
         context.watcher = Watcher::new(temp.path().to_path_buf(), settings, context.services.clone());
         cx.update(|cx| {
             install(context, cx);
@@ -66,6 +71,7 @@ impl IssueTest {
             temp,
             launcher,
             desktop_launcher,
+            link_opener,
             window,
         }
     }
@@ -88,6 +94,21 @@ impl IssueTest {
         cx.update(windows::issues::open);
         cx.run_until_parked();
         self.window = cx.windows()[0];
+    }
+
+    /// Gives the first action another text, as the Templates window does.
+    fn use_template(&self, body: &str, cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            let watcher = &mut cx.global_mut::<UiContext>().watcher;
+            let mut templates = watcher.templates().clone();
+            templates.update("verify", "Verify it's real", body, false).unwrap();
+            watcher.update_templates(templates);
+        });
+        cx.run_until_parked();
+    }
+
+    fn opened_links(&self) -> Vec<String> {
+        self.link_opener.opened.lock().unwrap().clone()
     }
 
     fn status_of(&self, issue_id: &str) -> IssueStatus {
@@ -475,6 +496,8 @@ fn a_saved_template_changes_the_prompt_of_an_open_window(cx: &mut TestAppContext
 struct RecordingSource {
     sentry: FakeIssueSource,
     requests: Mutex<Vec<(IssueListing, Option<String>)>>,
+    issue_requests: Mutex<Vec<String>>,
+    event_requests: Mutex<Vec<String>>,
     fail_with: Mutex<Option<AppError>>,
 }
 
@@ -483,10 +506,34 @@ impl RecordingSource {
         Arc::new(RecordingSource {
             sentry: FakeIssueSource {
                 issues,
+                ..FakeIssueSource::default()
+            },
+            ..RecordingSource::default()
+        })
+    }
+
+    /// What Sentry says now about single issues, and the latest event of each.
+    fn with_events(issues: Vec<Issue>, events: &[(&str, Event)]) -> Arc<RecordingSource> {
+        let events: HashMap<String, Event> = events
+            .iter()
+            .map(|(issue_id, event)| (issue_id.to_string(), event.clone()))
+            .collect();
+        Arc::new(RecordingSource {
+            sentry: FakeIssueSource {
+                issues,
+                events,
                 fail_with: None,
             },
             ..RecordingSource::default()
         })
+    }
+
+    fn issue_requests(&self) -> Vec<String> {
+        self.issue_requests.lock().unwrap().clone()
+    }
+
+    fn event_requests(&self) -> Vec<String> {
+        self.event_requests.lock().unwrap().clone()
     }
 
     fn request_count(&self) -> usize {
@@ -518,6 +565,22 @@ impl IssueSource for RecordingSource {
             return Err(error);
         }
         self.sentry.fetch_page(settings, token, listing, cursor)
+    }
+
+    fn fetch_issue(&self, settings: &Settings, token: &str, issue_id: &str) -> Result<Issue, AppError> {
+        self.issue_requests.lock().unwrap().push(issue_id.to_string());
+        if let Some(error) = self.fail_with.lock().unwrap().clone() {
+            return Err(error);
+        }
+        self.sentry.fetch_issue(settings, token, issue_id)
+    }
+
+    fn fetch_latest_event(&self, settings: &Settings, token: &str, issue_id: &str) -> Result<Event, AppError> {
+        self.event_requests.lock().unwrap().push(issue_id.to_string());
+        if let Some(error) = self.fail_with.lock().unwrap().clone() {
+            return Err(error);
+        }
+        self.sentry.fetch_latest_event(settings, token, issue_id)
     }
 }
 
@@ -901,4 +964,276 @@ fn both_filters_go_into_the_request_and_the_project_carries_over(cx: &mut TestAp
     test.act(cx, |window, _| assert_eq!(row_count(window), 1));
     test.click("view-everyone", cx);
     assert_eq!(source.last_request(), (everyone_in(worker, AssigneeFilter::Me), None));
+}
+
+fn open_two_issues(source: &Arc<RecordingSource>, cx: &mut TestAppContext) -> IssueTest {
+    let settings = acme_settings(Path::new("/path/to/repo"));
+    IssueTest::open_with_sentry(settings, &[IssueStatus::Pending; 2], source.clone(), cx)
+}
+
+#[gpui_kit::test]
+fn the_latest_event_is_loaded_once_and_only_for_a_template_that_uses_it(cx: &mut TestAppContext) {
+    let source = RecordingSource::with_events(Vec::new(), &[("1", preview_event()), ("2", preview_event())]);
+    let test = open_two_issues(&source, cx);
+    test.click("issue-2", cx);
+    test.click("issue-1", cx);
+    test.use_template("{short_id} {issue_id} {priority}", cx);
+    assert!(source.event_requests().is_empty());
+
+    test.use_template("{short_id}: {environment}", cx);
+    test.act(cx, |window, _| {
+        assert_eq!(prompt(window), "WEB-1: production");
+        assert_eq!(label_of("prompt-hint", window), "You can edit the prompt first.");
+    });
+    test.click("issue-2", cx);
+    test.click("issue-1", cx);
+    test.act(cx, |window, _| assert_eq!(prompt(window), "WEB-1: production"));
+    assert_eq!(source.event_requests(), ["1", "2"]);
+
+    let state_text = fs::read_to_string(test.temp.path().join("state.json")).unwrap();
+    assert!(!state_text.contains("production"), "{state_text}");
+}
+
+#[gpui_kit::test]
+fn a_late_event_never_overwrites_an_edited_prompt(cx: &mut TestAppContext) {
+    let source = RecordingSource::with_events(Vec::new(), &[("1", preview_event()), ("2", preview_event())]);
+    let test = open_two_issues(&source, cx);
+    test.use_template("{short_id}: {environment}", cx);
+
+    test.act(cx, |window, cx| {
+        window.click("issue-2", cx);
+        window.render_frame(cx);
+        assert_eq!(label_of("prompt-hint", window), "Loading event details...");
+        assert_eq!(prompt(window), "WEB-2: (environment not loaded from Sentry)");
+        replace_prompt("My own words", window, cx);
+    });
+
+    assert_eq!(source.event_requests(), ["1", "2"]);
+    test.act(cx, |window, _| {
+        assert_eq!(prompt(window), "My own words");
+        assert_eq!(label_of("prompt-hint", window), "You can edit the prompt first.");
+        assert!(
+            status_text(window).contains("edited prompt stays"),
+            "{}",
+            status_text(window)
+        );
+    });
+}
+
+fn check_failed_event(error: AppError, reason: &str, cx: &mut TestAppContext) {
+    let repo_folder = TempDir::new("issue-window-repo");
+    let source = RecordingSource::with_events(Vec::new(), &[]);
+    *source.fail_with.lock().unwrap() = Some(error);
+    let settings = acme_settings(repo_folder.path());
+    let test = IssueTest::open_with_sentry(settings, &[IssueStatus::Pending], source.clone(), cx);
+    test.use_template("{short_id}: {stacktrace}", cx);
+    test.act(cx, |window, _| {
+        assert!(status_text(window).contains(reason), "{}", status_text(window));
+        assert_eq!(prompt(window), "WEB-1: (stack trace not loaded from Sentry)");
+    });
+    test.click("start-in-terminal", cx);
+    assert_eq!(test.launcher.launches.lock().unwrap().len(), 1);
+}
+
+#[gpui_kit::test]
+fn a_rejected_token_says_so_and_blocks_no_start_button(cx: &mut TestAppContext) {
+    check_failed_event(AppError::SentryTokenRejected, "401", cx);
+}
+
+#[gpui_kit::test]
+fn an_issue_without_events_says_so_and_blocks_no_start_button(cx: &mut TestAppContext) {
+    check_failed_event(AppError::SentryNoEvent, "404", cx);
+}
+
+#[gpui_kit::test]
+fn a_network_error_is_shown_and_blocks_no_start_button(cx: &mut TestAppContext) {
+    let error = AppError::SentryNetwork {
+        message: "offline".to_string(),
+    };
+    check_failed_event(error, "offline", cx);
+}
+
+/// Issue 1 as Sentry has it after somebody worked on it.
+fn changed_issue() -> Issue {
+    Issue {
+        title: "TypeError: new title".to_string(),
+        priority: Some(Priority::High),
+        count: Some(1_500),
+        ..issue_of("1", Some(sample_person("Robin Vale")), SentryStatus::Resolved)
+    }
+}
+
+#[gpui_kit::test]
+fn refresh_updates_the_issue_on_screen_and_nothing_else(cx: &mut TestAppContext) {
+    let source = RecordingSource::with_events(vec![changed_issue()], &[]);
+    let test = open_two_issues(&source, cx);
+    test.use_template("{title}: {events} events", cx);
+    test.act(cx, |window, _| {
+        assert!(window.try_find("refreshed-at").is_none());
+        assert!(window.try_find("priority").is_none());
+    });
+
+    test.click("refresh-issue", cx);
+
+    assert_eq!(source.issue_requests(), ["1"]);
+    assert!(source.event_requests().is_empty());
+    assert_eq!(source.request_count(), 0);
+    test.act(cx, |window, _| {
+        assert_eq!(shown_issue(window).as_deref(), Some("WEB-1 TypeError: new title"));
+        assert_eq!(label_of("sentry-status", window), "Resolved in Sentry");
+        assert_eq!(label_of("assigned-to", window), "Assigned to Robin Vale");
+        assert_eq!(label_of("priority", window), "High priority");
+        assert_eq!(label_of("priority-1", window), "High priority");
+        assert!(label_of("refreshed-at", window).starts_with("Refreshed "));
+        assert_eq!(prompt(window), "TypeError: new title: 1500 events");
+        assert_eq!(status_text(window), "WEB-1 is now resolved in Sentry.");
+        assert_eq!(row_count(window), 2);
+    });
+    let state = AppState::load(test.temp.path()).unwrap();
+    assert_eq!(state.issues["1"].title, "TypeError: new title");
+    assert_eq!(state.issues["1"].status, IssueStatus::Pending);
+    assert_eq!(
+        state.issues["2"],
+        sample_record("2", IssueStatus::Pending, 1_766_000_002)
+    );
+    cx.update(|cx| assert_eq!(cx.global::<UiContext>().watch_status.pending_count, 0));
+}
+
+#[gpui_kit::test]
+fn refresh_keeps_an_edited_prompt_and_runs_once_at_a_time(cx: &mut TestAppContext) {
+    let source = RecordingSource::with_events(vec![changed_issue()], &[("1", preview_event())]);
+    let test = open_two_issues(&source, cx);
+    test.use_template("{title}: {environment}", cx);
+    assert_eq!(source.event_requests(), ["1"]);
+
+    test.act(cx, |window, cx| {
+        replace_prompt("My own words", window, cx);
+        window.click("refresh-issue", cx);
+        window.render_frame(cx);
+        window.click("refresh-issue", cx);
+    });
+
+    assert_eq!(source.issue_requests(), ["1"]);
+    assert_eq!(source.event_requests(), ["1", "1"]);
+    test.act(cx, |window, _| {
+        assert_eq!(prompt(window), "My own words");
+        assert_eq!(shown_issue(window).as_deref(), Some("WEB-1 TypeError: new title"));
+    });
+}
+
+#[gpui_kit::test]
+fn a_failed_refresh_says_why_and_keeps_the_old_values(cx: &mut TestAppContext) {
+    let source = RecordingSource::with_events(Vec::new(), &[]);
+    let test = open_two_issues(&source, cx);
+    let saved_before = fs::read_to_string(test.temp.path().join("state.json")).unwrap();
+    for (error, reason) in [
+        (None, "it was deleted"),
+        (Some(AppError::SentryMissingScope), "403"),
+        (
+            Some(AppError::SentryNetwork {
+                message: "offline".to_string(),
+            }),
+            "offline",
+        ),
+    ] {
+        *source.fail_with.lock().unwrap() = error;
+        test.click("refresh-issue", cx);
+        test.act(cx, |window, _| {
+            assert!(status_text(window).contains(reason), "{}", status_text(window));
+            assert_eq!(shown_issue(window).as_deref(), Some("WEB-1 TypeError: example 1"));
+            assert!(window.try_find("refreshed-at").is_none());
+        });
+    }
+    assert_eq!(
+        fs::read_to_string(test.temp.path().join("state.json")).unwrap(),
+        saved_before
+    );
+}
+
+#[gpui_kit::test]
+fn refresh_works_for_someone_elses_issue_and_saves_nothing_of_it(cx: &mut TestAppContext) {
+    let source = RecordingSource::over(issues_of_everyone());
+    let test = open_two_issues(&source, cx);
+    test.click("view-everyone", cx);
+    test.click("issue-50", cx);
+    let saved_before = fs::read_to_string(test.temp.path().join("state.json")).unwrap();
+
+    test.click("refresh-issue", cx);
+
+    assert_eq!(source.issue_requests(), ["50"]);
+    assert_eq!(source.request_count(), 1);
+    test.act(cx, |window, _| {
+        assert_eq!(shown_issue(window).as_deref(), Some("WEB-50 TypeError: example 50"));
+        assert_eq!(label_of("priority-50", window), "Medium priority");
+        assert!(window.try_find("refreshed-at").is_some());
+    });
+    assert_eq!(
+        fs::read_to_string(test.temp.path().join("state.json")).unwrap(),
+        saved_before
+    );
+}
+
+#[gpui_kit::test]
+fn an_issue_a_check_took_off_the_list_can_still_be_refreshed(cx: &mut TestAppContext) {
+    let source = RecordingSource::with_events(vec![changed_issue()], &[]);
+    let test = open_two_issues(&source, cx);
+    test.use_template("{title}", cx);
+    cx.update(|cx| cx.global_mut::<UiContext>().apply_poll(Ok(vec![sample_issue("2")])));
+    cx.run_until_parked();
+
+    test.click("refresh-issue", cx);
+
+    test.act(cx, |window, _| {
+        assert_eq!(row_count(window), 1);
+        assert_eq!(label_of("sentry-status", window), "Resolved in Sentry");
+        assert_eq!(prompt(window), "TypeError: new title");
+        assert!(window.try_find("later").is_none());
+    });
+    let state = AppState::load(test.temp.path()).unwrap();
+    assert_eq!(state.issues.keys().collect::<Vec<_>>(), ["2"]);
+}
+
+#[gpui_kit::test]
+fn open_replay_opens_the_replay_of_the_latest_event_on_the_users_site(cx: &mut TestAppContext) {
+    let malformed = Event {
+        replay_id: Some("../../evil".to_string()),
+        ..preview_event()
+    };
+    let source = RecordingSource::with_events(Vec::new(), &[("1", preview_event()), ("2", malformed)]);
+    let test = open_two_issues(&source, cx);
+    assert!(source.event_requests().is_empty());
+
+    test.click("open-replay", cx);
+    test.click("open-replay", cx);
+    let replay_link = "https://acme.sentry.example/explore/replays/a81d5c3e9f604b72a1c4e6d80b3f2975/";
+    assert_eq!(test.opened_links(), [replay_link, replay_link]);
+    assert_eq!(source.event_requests(), ["1"]);
+
+    test.click("issue-2", cx);
+    test.click("open-replay", cx);
+    assert_eq!(test.opened_links().len(), 2);
+    test.act(cx, |window, _| {
+        assert_eq!(status_text(window), "No replay for the latest event.");
+    });
+}
+
+#[gpui_kit::test]
+fn a_replay_does_not_open_after_the_user_moved_on(cx: &mut TestAppContext) {
+    let source = RecordingSource::with_events(Vec::new(), &[("1", preview_event())]);
+    let test = open_two_issues(&source, cx);
+
+    test.act(cx, |window, cx| {
+        window.click("open-replay", cx);
+        window.render_frame(cx);
+        window.click("issue-2", cx);
+    });
+
+    assert_eq!(source.event_requests(), ["1"]);
+    assert!(test.opened_links().is_empty());
+
+    *source.fail_with.lock().unwrap() = Some(AppError::SentryMissingScope);
+    test.click("open-replay", cx);
+    test.act(cx, |window, _| {
+        assert!(status_text(window).contains("403"), "{}", status_text(window));
+    });
 }

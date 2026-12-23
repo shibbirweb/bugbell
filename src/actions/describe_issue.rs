@@ -53,6 +53,13 @@ pub fn full_time(sentry_time: Option<&str>, time_zone: TimeZone) -> Option<Strin
     Some(local_time.strftime("%-d %b %Y, %H:%M").to_string())
 }
 
+/// The time of day of a moment in unix seconds, such as "17:30". Empty when it is out of range.
+pub fn clock_time(moment: i64, time_zone: TimeZone) -> String {
+    Timestamp::from_second(moment)
+        .map(|timestamp| timestamp.to_zoned(time_zone).strftime("%H:%M").to_string())
+        .unwrap_or_default()
+}
+
 fn read_time(sentry_time: Option<&str>) -> Option<Timestamp> {
     sentry_time?.parse().ok()
 }

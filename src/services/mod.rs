@@ -4,5 +4,6 @@ pub mod login_item;
 pub mod notifier;
 pub mod opener;
 pub mod sentry;
+pub mod sentry_event;
 pub mod terminal;
 pub mod watcher;

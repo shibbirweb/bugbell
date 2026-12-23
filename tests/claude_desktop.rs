@@ -1,6 +1,8 @@
 use std::path::Path;
 
-use app::actions::build_prompt::{build_prompt, safety_rules};
+use app::actions::build_prompt::{append_note, build_prompt, render_for_editing, safety_rules};
+use app::config::templates::PromptTemplate;
+use app::models::event::{Breadcrumb, Event, EventException, EventTag, StackFrame};
 use app::services::claude_desktop::{
     ClaudeDesktop, DesktopLauncher, DesktopOs, desktop_link, desktop_open_command, shorten_prompt,
 };
@@ -162,4 +164,70 @@ fn a_missing_repo_folder_is_an_error_before_anything_starts() {
             repo_path: missing_folder,
         })
     );
+}
+
+/// The longest event text a prompt can hold: every block is at its limit.
+fn longest_event() -> Event {
+    let long_text = |label: &str| Some(format!("{label} {}", "x".repeat(280)));
+    let frame = StackFrame {
+        function: long_text("function"),
+        file: long_text("file"),
+        line: Some(5),
+        column: Some(1),
+        is_in_app: true,
+        source_lines: (2..=8).map(|number| (number, "y".repeat(400))).collect(),
+    };
+    Event {
+        exceptions: vec![
+            EventException {
+                kind: long_text("Error"),
+                message: Some("message line\n".repeat(50)),
+                frames: vec![frame; 100],
+            };
+            4
+        ],
+        tags: vec![
+            EventTag {
+                key: "area".to_string(),
+                value: "z".repeat(280),
+            };
+            50
+        ],
+        breadcrumbs: vec![
+            Breadcrumb {
+                category: long_text("step"),
+                ..Breadcrumb::default()
+            };
+            50
+        ],
+        ..Event::default()
+    }
+}
+
+#[test]
+fn the_longest_stack_trace_keeps_the_safety_block_the_task_and_the_note() {
+    let event_text = "{stacktrace}\n\n{exception}\n\n{breadcrumbs}\n\n{tags}\n\n{stacktrace}";
+    for (body, include_safety_check) in [
+        (format!("{event_text}\n\n{{safety}}\n\nTask: find the cause."), true),
+        (format!("{event_text}\n\nTask: find the cause."), true),
+        (format!("{event_text}\n\nTask: find the cause."), false),
+    ] {
+        let template = PromptTemplate {
+            body,
+            include_safety_check,
+            ..PromptTemplate::default()
+        };
+        let filled = render_for_editing(&template, &sample_issue("7"), None, Some(&longest_event()));
+        let prompt = append_note(&filled, Some("Be brief."));
+        assert!(prompt.chars().count() > 13_000);
+
+        let (sent_prompt, _) = link_values(&desktop_link(&prompt, Path::new("/r")));
+
+        assert!(sent_prompt.chars().count() <= 13_000);
+        assert_eq!(sent_prompt.contains(safety_rules()), include_safety_check);
+        assert!(sent_prompt.ends_with("Task: find the cause.\n\nNote from me:\nBe brief."));
+        assert_eq!(sent_prompt.matches("[Sentry data: ").count(), 5);
+        assert_eq!(sent_prompt.matches("[End of Sentry data: ").count(), 5);
+        assert!(sent_prompt.contains("> (shortened to fit the Claude Desktop link)"));
+    }
 }

@@ -29,3 +29,8 @@ Add a line under `## [Unreleased]` with every user-visible change, in `### Featu
 - A project filter in every view of the Issue window, which works together with the assignee filter. An empty list says which filter is on and offers to clear it.
 - Clearer badges: Opened means Claude was opened for the issue, Seen means it was already assigned at the first check. The MCP tool `set_status` still takes `handled`, and lists the issue as `opened`.
 - The menu bar menu says how many new issues wait next to Review issues.
+- Prompt templates can use the issue's latest event: `{stacktrace}`, `{exception}`, `{environment}`, `{release}`, `{tags}`, `{request}`, `{breadcrumbs}`, `{event_time}`, `{event_link}` and `{replay_link}`. It is loaded only for a template that uses it, stands in marked data blocks, and leaves out local variables, the affected user, cookies, headers, the request body and query strings.
+- More variables from the issue itself: `{issue_id}`, `{priority}`, `{assignee}` and `{sentry_status}`. The variables panel groups them as Issue and Latest event.
+- A refresh button for the issue on screen: it loads only that issue again, shows when, says when the issue was resolved or given to someone else, and keeps a prompt you edited.
+- The Issue window shows Sentry's priority of an issue in its row and its header, and says when an issue is archived in Sentry.
+- Open replay opens the session replay of the issue's latest event in the browser.

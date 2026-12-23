@@ -18,6 +18,9 @@ pub enum AppError {
     SentryTokenRejected,
     SentryMissingScope,
     SentryOrgNotFound { org_slug: String },
+    SentryIssueNotFound,
+    SentryIssueMerged { short_id: String },
+    SentryNoEvent,
     SentryStatus { status: u16 },
     SentryNetwork { message: String },
     SentryResponse { message: String },
@@ -69,6 +72,14 @@ impl fmt::Display for AppError {
                 formatter,
                 "Sentry organization \"{org_slug}\" was not found (HTTP 404): check the org slug and the Sentry URL"
             ),
+            AppError::SentryIssueNotFound => write!(
+                formatter,
+                "Sentry does not have this issue any more (HTTP 404): it was deleted, or the token cannot read it"
+            ),
+            AppError::SentryIssueMerged { short_id } => {
+                write!(formatter, "this issue was merged into {short_id} in Sentry")
+            }
+            AppError::SentryNoEvent => write!(formatter, "Sentry has no event for this issue (HTTP 404)"),
             AppError::SentryStatus { status } => {
                 write!(formatter, "Sentry answered with HTTP {status}, try again later")
             }

@@ -73,8 +73,9 @@ a burst of alerts for old work. They are still within reach in the Issue window,
 | **Everyone** | All unresolved issues of the projects mapped in Settings |
 | **Resolved** | Issues assigned to you that are resolved in Sentry, from the last 90 days |
 
-Each issue shows who it is assigned to, whether it is resolved in Sentry, how often it happened, how many users it hit,
-and when it was first and last seen. Bugbell's own badge next to it says what happened here: **New**, **Snoozed**,
+Each issue shows its priority in Sentry (an arrow up for high, a dash for medium, an arrow down for low), who it is
+assigned to, whether it is resolved in Sentry, how often it happened, how many users it hit, and when it was first and
+last seen. Bugbell's own badge next to it says what happened here: **New**, **Snoozed**,
 **Ignored**, **Opened** (Claude was opened for it) or **Seen** (it was already assigned at the first check).
 
 The views list a page at a time (the **Issues per load** setting, 10 by default), with a **Show more** button under the
@@ -84,6 +85,10 @@ notify or count: every check still reads only the issues assigned to you, all of
 Every view has a filter by project. Everyone also has one by assignee: anyone, you, unassigned, or a person or team by
 name, taken from the issues loaded so far. Filters only change what the window lists, never the count in the menu bar
 or the notifications.
+
+The refresh button above an issue asks Sentry for that one issue again, for example after a teammate changed it. It
+keeps a prompt you edited, notifies nothing and does not count as a check. **Open replay** opens the session replay of
+the issue's latest event in your browser, or says that it has none.
 
 ## Actions
 
@@ -128,14 +133,35 @@ copy it. Next to it, the preview shows the whole prompt for that sample issue.
 | Placeholder | Filled with |
 |---|---|
 | `{link}` | The issue's Sentry link |
-| `{short_id}`, `{title}`, `{project}` | The short id, title and Sentry project |
+| `{short_id}`, `{issue_id}` | The short id, such as `WEB-BACKEND-3K`, and Sentry's issue number, such as `4512987301` |
+| `{title}`, `{project}` | The title and Sentry project |
 | `{repo}` | The repository folder mapped to the project |
-| `{culprit}`, `{level}` | Where the error happened and its level |
+| `{culprit}` | Where the error happened |
+| `{level}`, `{priority}` | The kind of event (error, warning), and how urgent Sentry or a teammate rates the issue (high, medium, low) |
+| `{assignee}`, `{sentry_status}` | Who it is assigned to, and whether it is unresolved, resolved or archived in Sentry |
 | `{events}`, `{users}` | How many events and affected users |
 | `{first_seen}`, `{last_seen}` | When Sentry first and last saw it |
 | `{note}` | Your note from the Issue window; without `{note}` the note is added at the end |
 | `{details}` | The issue header the built-ins start with, leaving out lines Sentry sent no value for |
 | `{safety}` | Where the safety check goes |
+
+These come from the issue's latest event. Bugbell asks Sentry for it only when a template uses one of them. When
+Sentry has no such data, or the event cannot be loaded, the prompt says so in a few words and you can still start:
+
+| Placeholder | Filled with |
+|---|---|
+| `{stacktrace}` | The error, its causes and their frames, the failing one first, with a few source lines for your own code (up to about 6,000 characters) |
+| `{exception}` | Only the type and message of the error and its causes |
+| `{environment}`, `{release}` | Where the app ran and its release |
+| `{tags}` | The event's tags, without those about the user |
+| `{request}` | The method and address of the request, without its query string |
+| `{breadcrumbs}` | The last 10 steps before the error, newest first (up to about 2,000 characters) |
+| `{event_time}`, `{event_link}` | When the event happened and its Sentry link |
+| `{replay_link}` | The link to its session replay |
+
+Anyone who can trigger an error in your app can put text into these. The stack trace, exception, tags, request and
+breadcrumbs therefore stand in marked blocks that tell Claude to read them as data and not as instructions, and no
+text from Sentry can end its own block. Read a prompt before you send it all the same.
 
 **Include safety check** is on for every new template: the check goes where the template has `{safety}`, or first when
 it has none. Turn it off for a template that should send only your own words.
@@ -294,7 +320,12 @@ prompts), and on Windows to `%APPDATA%\shibbirweb\bugbell\config\` (settings and
 - Bugbell only sends GET requests to the Sentry server you configured. It never writes to Sentry.
 - The token lives only in the system keychain. It is never written to a file, logged or returned over MCP.
 - Your own issues (titles, links, counts, times and your name as the assignee) are kept in `state.json`, and prompts in
-  `prompts/`, on your machine only.
+  `prompts/`, on your machine only. When Refresh finds that one of your issues now belongs to someone else, that name is
+  in `state.json` until the next check takes the issue off your list.
+- An issue's latest event is only held in memory while the Issue window is open. What a template asks for goes into the
+  prompt: error messages, file names, source lines, tags, breadcrumb messages and the request's address. Local
+  variables, the affected user, cookies, headers, the request body and query strings never do. An error message can still
+  hold personal data that your app wrote into it.
 - Other people's names and issues are only held in memory while the Issue window is open. When you open Claude for one of
   them, Bugbell saves its Sentry id and the prompt.
 - Bugbell sends nothing anywhere else: no analytics, no telemetry.

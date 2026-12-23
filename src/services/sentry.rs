@@ -7,7 +7,9 @@ use ureq::Agent;
 
 use crate::actions::filter_issues::{IssueListing, sentry_query};
 use crate::config::settings::Settings;
-use crate::models::issue::{Assignee, AssigneeKind, Issue, SentryStatus};
+use crate::models::event::Event;
+use crate::models::issue::{Assignee, AssigneeKind, Issue, Priority, SentryStatus};
+use crate::services::sentry_event::parse_event;
 use crate::support::errors::AppError;
 
 /// Where the issues come from: the Sentry REST API in the app, a fake in tests.
@@ -23,6 +25,12 @@ pub trait IssueSource {
         listing: &IssueListing,
         cursor: Option<&str>,
     ) -> Result<IssuePage, AppError>;
+
+    /// One issue as it is now.
+    fn fetch_issue(&self, settings: &Settings, token: &str, issue_id: &str) -> Result<Issue, AppError>;
+
+    /// The issue's latest event.
+    fn fetch_latest_event(&self, settings: &Settings, token: &str, issue_id: &str) -> Result<Event, AppError>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -31,7 +39,7 @@ pub struct IssuePage {
     pub next_cursor: Option<String>,
 }
 
-/// Lists issues through the Sentry REST API. Only sends GET requests.
+/// Reads issues and events through the Sentry REST API. Only sends GET requests.
 pub struct SentryClient {
     agent: Agent,
 }
@@ -97,6 +105,39 @@ impl IssueSource for SentryClient {
         query.extend(cursor.map(|cursor| ("cursor", cursor.to_string())));
         self.get_issues(settings, token, query)
     }
+
+    fn fetch_issue(&self, settings: &Settings, token: &str, issue_id: &str) -> Result<Issue, AppError> {
+        let path = format!("{}/", encode_path_segment(issue_id));
+        let query = vec![("collapse", "release".to_string()), ("collapse", "tags".to_string())];
+        let answer = self.get(settings, token, &path, query, AppError::SentryIssueNotFound)?;
+        let issue = serde_json::from_str::<SentryIssueJson>(&answer.body)
+            .map_err(|error| AppError::SentryResponse {
+                message: error.to_string(),
+            })?
+            .into_issue()
+            .ok_or_else(|| AppError::SentryResponse {
+                message: "the issue has no id".to_string(),
+            })?;
+        // Sentry answers for a merged issue with the one it was merged into.
+        if issue.id != issue_id {
+            return Err(AppError::SentryIssueMerged {
+                short_id: issue.short_id,
+            });
+        }
+        Ok(issue)
+    }
+
+    fn fetch_latest_event(&self, settings: &Settings, token: &str, issue_id: &str) -> Result<Event, AppError> {
+        let path = format!("{}/events/latest/", encode_path_segment(issue_id));
+        let query = vec![("collapse", "adjacentEvents".to_string())];
+        let answer = self.get(settings, token, &path, query, AppError::SentryNoEvent)?;
+        parse_event(&answer.body)
+    }
+}
+
+struct SentryAnswer {
+    body: String,
+    next_cursor: Option<String>,
 }
 
 impl SentryClient {
@@ -106,18 +147,37 @@ impl SentryClient {
         token: &str,
         query: Vec<(&'static str, String)>,
     ) -> Result<IssuePage, AppError> {
+        let org_not_found = AppError::SentryOrgNotFound {
+            org_slug: settings.org_slug.trim().to_string(),
+        };
+        let answer = self.get(settings, token, "", query, org_not_found)?;
+        Ok(IssuePage {
+            issues: parse_issues(&answer.body)?,
+            next_cursor: answer.next_cursor,
+        })
+    }
+
+    /// One GET request below the organization's issues. `not_found` is what HTTP 404 means for it.
+    fn get(
+        &self,
+        settings: &Settings,
+        token: &str,
+        path: &str,
+        query: Vec<(&'static str, String)>,
+        not_found: AppError,
+    ) -> Result<SentryAnswer, AppError> {
         let org_slug = settings.org_slug.trim();
         if org_slug.is_empty() {
             return Err(AppError::MissingOrgSlug);
         }
-        let issues_url = format!(
-            "{}/api/0/organizations/{}/issues/",
+        let request_url = format!(
+            "{}/api/0/organizations/{}/issues/{path}",
             settings.sentry_base_url.trim().trim_end_matches('/'),
             encode_path_segment(org_slug),
         );
         let mut request = self
             .agent
-            .get(&issues_url)
+            .get(&request_url)
             .header("Authorization", format!("Bearer {token}"));
         for (name, value) in query {
             request = request.query(name, value);
@@ -129,11 +189,7 @@ impl SentryClient {
             200 => {}
             401 => return Err(AppError::SentryTokenRejected),
             403 => return Err(AppError::SentryMissingScope),
-            404 => {
-                return Err(AppError::SentryOrgNotFound {
-                    org_slug: org_slug.to_string(),
-                });
-            }
+            404 => return Err(not_found),
             status => return Err(AppError::SentryStatus { status }),
         }
         let next_cursor = response
@@ -147,10 +203,7 @@ impl SentryClient {
             .map_err(|error| AppError::SentryNetwork {
                 message: error.to_string(),
             })?;
-        Ok(IssuePage {
-            issues: parse_issues(&body)?,
-            next_cursor,
-        })
+        Ok(SentryAnswer { body, next_cursor })
     }
 }
 
@@ -226,6 +279,8 @@ struct SentryIssueJson {
     #[serde(deserialize_with = "lenient")]
     level: Option<String>,
     #[serde(deserialize_with = "lenient")]
+    priority: Option<Priority>,
+    #[serde(deserialize_with = "lenient")]
     count: Option<LooseText>,
     #[serde(deserialize_with = "lenient")]
     user_count: Option<LooseText>,
@@ -278,7 +333,7 @@ impl SentryAssigneeJson {
     }
 }
 
-fn lenient<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+pub(super) fn lenient<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
 where
     D: Deserializer<'de>,
     T: DeserializeOwned,
@@ -325,6 +380,7 @@ impl SentryIssueJson {
             project: self.project.and_then(|project| project.slug).unwrap_or_default(),
             permalink: self.permalink.unwrap_or_default(),
             level: self.level,
+            priority: self.priority,
             count: self.count.and_then(LooseText::into_number),
             user_count: self.user_count.and_then(LooseText::into_number),
             first_seen: self.first_seen,

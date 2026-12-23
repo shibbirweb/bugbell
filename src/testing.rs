@@ -12,11 +12,13 @@ use crate::actions::watch_status::WatchStatus;
 use crate::config::paths::AppPaths;
 use crate::config::settings::Settings;
 use crate::jobs::check_assignments::PollCommand;
-use crate::models::issue::{Assignee, AssigneeKind, Issue, IssueRecord, IssueStatus, SentryStatus};
+use crate::models::event::Event;
+use crate::models::issue::{Assignee, AssigneeKind, Issue, IssueRecord, IssueStatus, Priority, SentryStatus};
 use crate::services::claude_desktop::DesktopLauncher;
 use crate::services::keychain::SecretStore;
 use crate::services::login_item::LoginItem;
 use crate::services::notifier::Notifier;
+use crate::services::opener::LinkOpener;
 use crate::services::sentry::{IssuePage, IssueSource};
 use crate::services::terminal::Launcher;
 use crate::services::watcher::{Watcher, WatcherServices};
@@ -58,6 +60,7 @@ pub fn sample_issue(issue_id: &str) -> Issue {
         project: "web-backend".to_string(),
         permalink: format!("https://acme.sentry.example/issues/{issue_id}/"),
         level: Some("error".to_string()),
+        priority: Some(Priority::Medium),
         count: Some(3),
         user_count: Some(1),
         first_seen: Some("2026-01-01T00:00:00Z".to_string()),
@@ -98,6 +101,7 @@ pub fn sample_record(issue_id: &str, status: IssueStatus, first_seen_by_app: i64
         snooze_until: None,
         first_seen_by_app,
         level: None,
+        priority: None,
         event_count: None,
         user_count: None,
         first_seen: None,
@@ -107,10 +111,11 @@ pub fn sample_record(issue_id: &str, status: IssueStatus, first_seen_by_app: i64
     }
 }
 
-/// Returns the issues it was given, or an error when `fail_with` is set.
+/// Returns the issues it was given and the latest event of each by issue id, or an error when `fail_with` is set.
 #[derive(Default)]
 pub struct FakeIssueSource {
     pub issues: Vec<Issue>,
+    pub events: HashMap<String, Event>,
     pub fail_with: Option<AppError>,
 }
 
@@ -150,6 +155,21 @@ impl IssueSource for FakeIssueSource {
             issues: matching[start..end].to_vec(),
             next_cursor: (end < matching.len()).then(|| end.to_string()),
         })
+    }
+
+    fn fetch_issue(&self, _settings: &Settings, _token: &str, issue_id: &str) -> Result<Issue, AppError> {
+        if let Some(error) = &self.fail_with {
+            return Err(error.clone());
+        }
+        let issue = self.issues.iter().find(|issue| issue.id == issue_id);
+        issue.cloned().ok_or(AppError::SentryIssueNotFound)
+    }
+
+    fn fetch_latest_event(&self, _settings: &Settings, _token: &str, issue_id: &str) -> Result<Event, AppError> {
+        if let Some(error) = &self.fail_with {
+            return Err(error.clone());
+        }
+        self.events.get(issue_id).cloned().ok_or(AppError::SentryNoEvent)
     }
 }
 
@@ -251,6 +271,19 @@ impl Launcher for FakeLauncher {
     }
 }
 
+/// Records every link instead of opening the browser.
+#[derive(Default)]
+pub struct FakeLinkOpener {
+    pub opened: Mutex<Vec<String>>,
+}
+
+impl LinkOpener for FakeLinkOpener {
+    fn open(&self, link: &str) -> Result<(), AppError> {
+        self.opened.lock().expect("opened links lock").push(link.to_string());
+        Ok(())
+    }
+}
+
 /// Keeps the login item state in memory and records every change, or fails when `fail_with` is set. A failing
 /// fake cannot read its state either.
 #[derive(Default)]
@@ -292,6 +325,7 @@ pub fn ui_context(
         notifier: Arc::new(FakeNotifier::default()),
         launcher: Arc::new(FakeLauncher::default()),
         desktop_launcher: Arc::new(FakeDesktopLauncher::default()),
+        link_opener: Arc::new(FakeLinkOpener::default()),
     };
     let (poll_commands, poll_receiver) = mpsc::channel();
     let context = UiContext {

@@ -1,4 +1,4 @@
-use crate::models::issue::{AppState, Issue, IssueRecord, IssueStatus, SentryStatus};
+use crate::models::issue::{AppState, Assignee, Issue, IssueRecord, IssueStatus, SentryStatus};
 use crate::services::sentry::IssuePage;
 use crate::support::errors::AppError;
 
@@ -25,7 +25,11 @@ impl ListedIssue {
 
     /// Later and Ignore steer notifications, which exist only for the user's own unresolved issues.
     pub fn can_change_status(&self) -> bool {
-        self.is_tracked && self.sentry_status() != Some(SentryStatus::Resolved)
+        let is_closed = matches!(
+            self.sentry_status(),
+            Some(SentryStatus::Resolved | SentryStatus::Archived)
+        );
+        self.is_tracked && !is_closed
     }
 
     /// Who the issue is assigned to. A tracked issue is the user's, even when it was saved without a name.
@@ -43,6 +47,30 @@ impl ListedIssue {
             None if self.sentry_issue.is_none() => "Assigned to you".to_string(),
             None => "Unassigned".to_string(),
         }
+    }
+
+    /// What a refresh changed that the user should not miss: the issue was resolved, archived, opened again or given to
+    /// someone else. `None` when none of that happened.
+    pub fn news_in(&self, issue: &Issue) -> Option<String> {
+        let mut news = Vec::new();
+        if let Some(status) = issue.sentry_status
+            && self.sentry_status() != Some(status)
+        {
+            news.push(format!("is now {} in Sentry", status.label().to_lowercase()));
+        }
+        // An issue of the user's may be saved without a name. Then nobody can say whether the name is new.
+        let was_assignee_known = self.record.assignee.is_some() || self.sentry_issue.is_some();
+        match (&self.record.assignee, &issue.assignee) {
+            (Some(_), None) => news.push("is no longer assigned to anyone".to_string()),
+            (before, Some(now)) if was_assignee_known && before.as_ref().map(Assignee::label) != Some(now.label()) => {
+                news.push(format!("is now assigned to {}", now.label()));
+            }
+            _ => {}
+        }
+        if news.is_empty() {
+            return None;
+        }
+        Some(format!("{} {}.", self.record.short_id, news.join(" and ")))
     }
 }
 
@@ -114,6 +142,13 @@ impl SentryList {
             last_request_number: self.last_request_number,
             ..SentryList::default()
         };
+    }
+
+    /// Puts a refreshed issue in the place of the one listed before.
+    pub fn replace(&mut self, issue: &Issue) {
+        if let Some(listed) = self.issues.iter_mut().find(|listed| listed.id == issue.id) {
+            *listed = issue.clone();
+        }
     }
 
     /// Starts a request for the first page and returns its number. The issues already listed stay until the answer.

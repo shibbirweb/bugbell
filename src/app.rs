@@ -7,6 +7,7 @@ use crate::services::claude_desktop::ClaudeDesktop;
 use crate::services::keychain::Keychain;
 use crate::services::login_item::{LoginItem, SystemLoginItem};
 use crate::services::notifier::DesktopNotifier;
+use crate::services::opener::SystemLinkOpener;
 use crate::services::sentry::SentryClient;
 use crate::services::terminal::TerminalLauncher;
 use crate::services::watcher::{Watcher, WatcherServices};
@@ -40,6 +41,7 @@ pub fn configure() -> Result<App, AppError> {
         notifier: Arc::new(DesktopNotifier::new("io.github.shibbirweb.bugbell")),
         launcher: Arc::new(TerminalLauncher::for_this_os()),
         desktop_launcher: Arc::new(ClaudeDesktop::for_this_os()),
+        link_opener: Arc::new(SystemLinkOpener),
     };
     let mut watcher = Watcher::new(paths.data_dir.clone(), settings, services.clone());
     watcher.update_templates(templates);

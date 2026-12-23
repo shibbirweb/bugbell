@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
+use app::actions::build_prompt::preview_event;
 use app::config::settings::{ProjectMapping, Settings};
 use app::config::templates::Templates;
 use app::console::mcp::{BugbellServer, IssueFilter, McpTools, StatusChange, serve};
@@ -51,7 +52,11 @@ impl Setup {
         McpTools::new(
             self.config_dir(),
             self.data_dir(),
-            Arc::new(FakeIssueSource { issues, fail_with }),
+            Arc::new(FakeIssueSource {
+                issues,
+                fail_with,
+                ..FakeIssueSource::default()
+            }),
             Arc::new(FakeSecretStore {
                 token: Mutex::new(Some("test-token".to_string())),
             }),
@@ -224,7 +229,7 @@ fn check_now_without_a_token_asks_to_set_up_and_changes_nothing() {
         setup.data_dir(),
         Arc::new(FakeIssueSource {
             issues: vec![sample_issue("2")],
-            fail_with: None,
+            ..FakeIssueSource::default()
         }),
         Arc::new(FakeSecretStore::default()),
     );
@@ -329,6 +334,40 @@ fn get_prompt_uses_a_user_template_and_its_safety_switch() {
     assert!(with_safety.starts_with("Safety:\n"));
     assert!(with_safety.ends_with("https://acme.sentry.example/issues/1/\n\nFind the cause in /path/to/repo."));
     assert_eq!(without_safety, "https://acme.sentry.example/issues/1/\n\nBe brief.");
+}
+
+#[test]
+fn get_prompt_fills_the_latest_event_and_still_answers_without_it() {
+    let setup = Setup::new("mcp-prompt-event");
+    setup.save_state(&[("1", IssueStatus::Pending, 100), ("2", IssueStatus::Pending, 100)]);
+    let mut templates = Templates::default();
+    templates
+        .update("fix", "Fix it", "{short_id} {environment} {exception}", false)
+        .unwrap();
+    templates.save(&setup.config_dir()).unwrap();
+    let tools = McpTools::new(
+        setup.config_dir(),
+        setup.data_dir(),
+        Arc::new(FakeIssueSource {
+            events: [("1".to_string(), preview_event())].into(),
+            ..FakeIssueSource::default()
+        }),
+        Arc::new(FakeSecretStore {
+            token: Mutex::new(Some("test-token".to_string())),
+        }),
+    );
+
+    let filled = tools.get_prompt("1", "fix", None).unwrap();
+    assert!(
+        filled.starts_with("WEB-1 production [Sentry data: exception."),
+        "{filled}"
+    );
+    assert!(filled.contains("> TypeError: Cannot read"), "{filled}");
+
+    assert_eq!(
+        tools.get_prompt("2", "fix", Some("Be brief.")).unwrap(),
+        "WEB-2 (environment not loaded from Sentry) (exception not loaded from Sentry)\n\nNote from me:\nBe brief."
+    );
 }
 
 #[test]

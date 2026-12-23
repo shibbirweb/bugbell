@@ -6,13 +6,13 @@ use app::actions::build_prompt::action_instructions;
 use app::actions::filter_issues::{IssueFilters, IssueListing, ListingScope};
 use app::config::settings::{OpenClaudeIn, ProjectMapping, Settings};
 use app::config::templates::Templates;
-use app::models::issue::{AppState, IssueStatus};
+use app::models::issue::{AppState, IssueStatus, Priority, SentryStatus};
 use app::services::watcher::{PollOutcome, Watcher, WatcherServices, fetch_assignments, fetch_issue_page};
 use app::support::action::Action;
 use app::support::errors::AppError;
 use app::testing::{
-    FakeDesktopLauncher, FakeIssueSource, FakeLauncher, FakeNotifier, FakeSecretStore, TempDir, sample_issue,
-    sample_person,
+    FakeDesktopLauncher, FakeIssueSource, FakeLauncher, FakeLinkOpener, FakeNotifier, FakeSecretStore, TempDir,
+    sample_issue, sample_person,
 };
 
 struct Setup {
@@ -58,6 +58,7 @@ impl Setup {
             notifier: notifier.clone(),
             launcher: launcher.clone(),
             desktop_launcher: desktop_launcher.clone(),
+            link_opener: Arc::new(FakeLinkOpener::default()),
         };
         let settings = Settings {
             org_slug: "acme".to_string(),
@@ -194,6 +195,7 @@ fn failed_fetch_changes_no_state_and_notifies_nothing() {
     let failing_source = FakeIssueSource {
         issues: vec![sample_issue("3")],
         fail_with: Some(io_error()),
+        ..FakeIssueSource::default()
     };
     let secret_store = FakeSecretStore::default();
     *secret_store.token.lock().unwrap() = Some("test-token".to_string());
@@ -249,6 +251,7 @@ fn fetch_needs_an_org_slug_and_a_token() {
     let issue_source = FakeIssueSource {
         issues: vec![sample_issue("1")],
         fail_with: None,
+        ..FakeIssueSource::default()
     };
     let secret_store = FakeSecretStore::default();
     let mut settings = Settings {
@@ -462,6 +465,7 @@ fn prompt_before_any_fetch_in_this_run_comes_from_the_saved_state() {
             notifier: Arc::new(FakeNotifier::default()),
             launcher: Arc::new(FakeLauncher::default()),
             desktop_launcher: Arc::new(FakeDesktopLauncher::default()),
+            link_opener: Arc::new(FakeLinkOpener::default()),
         },
     );
 
@@ -747,7 +751,7 @@ fn template_preview_fills_a_user_template_and_keeps_the_note_placeholder() {
         .unwrap();
     setup.watcher.update_templates(templates);
 
-    let preview = setup.watcher.template_preview("2", &template_id).unwrap();
+    let preview = setup.watcher.template_preview("2", &template_id, None).unwrap();
 
     assert_eq!(preview, format!("WEB-2 in {}: {{note}}", setup.repo_dir().display()));
 }
@@ -786,7 +790,7 @@ fn an_unknown_template_is_an_error_and_changes_nothing() {
         })
     );
     assert_eq!(
-        setup.watcher.template_preview("2", "custom-9"),
+        setup.watcher.template_preview("2", "custom-9", None),
         Err(AppError::UnknownTemplate {
             template_id: "custom-9".to_string()
         })
@@ -879,6 +883,7 @@ fn a_page_for_the_window_needs_a_token_and_changes_no_state() {
     let issue_source = FakeIssueSource {
         issues: vec![sample_issue("50"), sample_issue("51")],
         fail_with: None,
+        ..FakeIssueSource::default()
     };
     let secret_store = FakeSecretStore::default();
     let listing = IssueListing {
@@ -893,4 +898,46 @@ fn a_page_for_the_window_needs_a_token_and_changes_no_state() {
 
     assert_eq!(setup.state_file_text(), state_before);
     assert_eq!(setup.notified_batches().len(), 1);
+}
+
+#[test]
+fn a_refresh_updates_the_users_own_issue_and_nothing_else() {
+    let mut setup = Setup::new("watcher-refresh").with_pending_issue_two();
+    let before = setup.state();
+    let batches_before = setup.notified_batches();
+    let mut refreshed = sample_issue("2");
+    refreshed.title = "New title".to_string();
+    refreshed.count = Some(99);
+    refreshed.priority = Some(Priority::High);
+    refreshed.sentry_status = Some(SentryStatus::Resolved);
+
+    assert_eq!(setup.watcher.apply_refresh(&refreshed), Ok(true));
+
+    let after = setup.state();
+    let record = &after.issues["2"];
+    assert_eq!(record.title, "New title");
+    assert_eq!(record.event_count, Some(99));
+    assert_eq!(record.priority, Some(Priority::High));
+    assert_eq!(record.sentry_status, Some(SentryStatus::Resolved));
+    assert_eq!(record.status, before.issues["2"].status);
+    assert_eq!(record.first_seen_by_app, before.issues["2"].first_seen_by_app);
+    assert_eq!(after.issues.len(), before.issues.len());
+    assert_eq!(setup.notified_batches(), batches_before);
+    let preview = setup.watcher.prompt_preview("2", Action::Fix).unwrap().unwrap();
+    assert!(
+        preview.contains("New title") && preview.contains("Events: 99"),
+        "{preview}"
+    );
+}
+
+#[test]
+fn a_refresh_of_someone_elses_issue_saves_nothing() {
+    let mut setup = Setup::new("watcher-refresh-other").with_pending_issue_two();
+    let saved_before = setup.state_file_text();
+    let mut issue = sample_issue("50");
+    issue.assignee = Some(sample_person("Robin Vale"));
+
+    assert_eq!(setup.watcher.apply_refresh(&issue), Ok(false));
+
+    assert_eq!(setup.state_file_text(), saved_before);
 }

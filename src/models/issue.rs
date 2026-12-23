@@ -20,6 +20,7 @@ pub struct Issue {
     pub project: String,
     pub permalink: String,
     pub level: Option<String>,
+    pub priority: Option<Priority>,
     pub count: Option<u64>,
     pub user_count: Option<u64>,
     pub first_seen: Option<String>,
@@ -34,6 +35,9 @@ pub struct Issue {
 pub enum SentryStatus {
     Unresolved,
     Resolved,
+    /// Sentry's site says archived, its API still says ignored.
+    #[serde(rename = "ignored")]
+    Archived,
 }
 
 impl SentryStatus {
@@ -41,6 +45,26 @@ impl SentryStatus {
         match self {
             SentryStatus::Unresolved => "Unresolved",
             SentryStatus::Resolved => "Resolved",
+            SentryStatus::Archived => "Archived",
+        }
+    }
+}
+
+/// How urgent Sentry or a teammate rates the issue, unlike its level, which is the kind of event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Priority {
+    High,
+    Medium,
+    Low,
+}
+
+impl Priority {
+    pub fn label(self) -> &'static str {
+        match self {
+            Priority::High => "High",
+            Priority::Medium => "Medium",
+            Priority::Low => "Low",
         }
     }
 }
@@ -112,6 +136,8 @@ pub struct IssueRecord {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub level: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub priority: Option<Priority>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub event_count: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub user_count: Option<u64>,
@@ -136,6 +162,7 @@ impl IssueRecord {
             snooze_until: None,
             first_seen_by_app: now,
             level: issue.level.clone(),
+            priority: issue.priority,
             event_count: issue.count,
             user_count: issue.user_count,
             first_seen: issue.first_seen.clone(),
@@ -143,6 +170,20 @@ impl IssueRecord {
             sentry_status: issue.sentry_status,
             assignee: issue.assignee.clone(),
         }
+    }
+
+    /// Takes over what Sentry says now. Bugbell's own status stays.
+    pub fn update_from(&mut self, issue: &Issue) {
+        self.title = issue.title.clone();
+        self.permalink = issue.permalink.clone();
+        self.level = issue.level.clone();
+        self.priority = issue.priority;
+        self.event_count = issue.count;
+        self.user_count = issue.user_count;
+        self.first_seen = issue.first_seen.clone();
+        self.last_seen = issue.last_seen.clone();
+        self.sentry_status = issue.sentry_status;
+        self.assignee = issue.assignee.clone();
     }
 }
 

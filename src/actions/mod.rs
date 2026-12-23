@@ -1,9 +1,12 @@
 pub mod build_prompt;
 pub mod check_connection;
+pub mod describe_event;
 pub mod describe_issue;
 pub mod filter_issues;
 pub mod list_sentry_issues;
+pub mod load_latest_event;
 pub mod page_issue_list;
+pub mod quote_sentry_data;
 pub mod reconcile_assignments;
 pub mod settings_form;
 pub mod sync_login_item;

@@ -1,9 +1,10 @@
 use std::fs;
 use std::path::Path;
 
+use app::actions::build_prompt::append_note;
 use app::actions::build_prompt::{
-    action_instructions, placeholders, preview_issue, preview_note, preview_repo_path, preview_value, render,
-    render_for_editing, safety_rules, unknown_placeholders,
+    PlaceholderGroup, action_instructions, placeholders, preview_event, preview_issue, preview_note, preview_repo_path,
+    preview_value, render, render_for_editing, safety_rules, unknown_placeholders,
 };
 use app::actions::template_form::{placeholder_warning, preview_template, variable_rows};
 use app::config::templates::{PromptTemplate, Templates};
@@ -29,7 +30,8 @@ fn template_ids(templates: &Templates) -> Vec<String> {
 #[test]
 fn every_placeholder_is_filled_from_the_issue() {
     let issue = sample_issue("1");
-    let body = "{link}|{short_id}|{title}|{project}|{repo}|{culprit}|{level}|{events}|{users}|{first_seen}|{last_seen}";
+    let body = "{link}|{short_id}|{title}|{project}|{repo}|{culprit}|{level}|{events}|{users}|{first_seen}|{last_seen}|\
+                {issue_id}|{priority}|{assignee}|{sentry_status}";
 
     let prompt = render(
         &user_template(body, false),
@@ -41,7 +43,7 @@ fn every_placeholder_is_filled_from_the_issue() {
     assert_eq!(
         prompt,
         "https://acme.sentry.example/issues/1/|WEB-1|TypeError: example 1|web-backend|/path/to/repo|\
-         app/handlers/example|error|3|1|2026-01-01T00:00:00Z|2026-01-02T00:00:00Z"
+         app/handlers/example|error|3|1|2026-01-01T00:00:00Z|2026-01-02T00:00:00Z|1|medium|Ada Example|unresolved"
     );
 }
 
@@ -53,11 +55,12 @@ fn missing_values_become_empty() {
         permalink: "https://acme.sentry.example/issues/9/".to_string(),
         ..Issue::default()
     };
-    let body = "[{repo}][{culprit}][{level}][{events}][{users}][{first_seen}][{last_seen}][{title}] {link}";
+    let body = "[{repo}][{culprit}][{level}][{events}][{users}][{first_seen}][{last_seen}][{title}]\
+                [{priority}][{assignee}][{sentry_status}] {link}";
 
     let prompt = render(&user_template(body, false), &issue, None, None);
 
-    assert_eq!(prompt, "[][][][][][][][] https://acme.sentry.example/issues/9/");
+    assert_eq!(prompt, "[][][][][][][][][][][] https://acme.sentry.example/issues/9/");
 }
 
 #[test]
@@ -173,7 +176,7 @@ fn note_goes_where_the_body_has_it_or_at_the_end() {
         "https://acme.sentry.example/issues/1/\n\nNote from me:\nLook at retries."
     );
     assert_eq!(
-        render_for_editing(&with_note_placeholder, &issue, None),
+        render_for_editing(&with_note_placeholder, &issue, None, None),
         "https://acme.sentry.example/issues/1/\n\nAlso: {note}\n\nThanks."
     );
 }
@@ -402,12 +405,13 @@ fn every_placeholder_render_knows_has_a_row_with_its_sample_value() {
             include_safety_check: true,
             ..PromptTemplate::default()
         };
-        let rendered = render(
+        let for_editing = render_for_editing(
             &template,
             &preview_issue(),
             Some(preview_repo_path()),
-            (*name == "note").then(preview_note),
+            Some(&preview_event()),
         );
+        let rendered = append_note(&for_editing, (*name == "note").then(preview_note));
         assert!(
             !rendered.contains(&format!("{{{name}}}")),
             "render leaves {{{name}}} as written"
@@ -433,4 +437,28 @@ fn the_sample_issue_is_generic_and_fully_filled() {
         .find(|row| row.placeholder == "{events}")
         .unwrap();
     assert_eq!(events_row.sample_value, "1284");
+}
+
+#[test]
+fn the_variables_are_grouped_and_the_two_ids_are_told_apart() {
+    let rows = variable_rows();
+    assert_eq!(rows.len(), 28);
+    let event_start = rows
+        .iter()
+        .position(|row| row.group == PlaceholderGroup::LatestEvent)
+        .unwrap();
+    assert_eq!(rows[event_start].placeholder, "{stacktrace}");
+    assert!(
+        rows[event_start..]
+            .iter()
+            .all(|row| row.group == PlaceholderGroup::LatestEvent)
+    );
+    assert_eq!(
+        (rows[1].placeholder.as_str(), rows[2].placeholder.as_str()),
+        ("{short_id}", "{issue_id}")
+    );
+    assert_eq!(rows[1].sample_value, "WEB-BACKEND-3K");
+    assert_eq!(rows[2].sample_value, "4512987301");
+    assert_ne!(rows[1].meaning, rows[2].meaning);
+    assert!(rows[event_start].sample_value.starts_with("TypeError: Cannot read"));
 }

@@ -1,5 +1,5 @@
 use app::actions::list_sentry_issues::{SentryList, sentry_issue, tracked_issue};
-use app::models::issue::{AppState, IssueStatus, SentryStatus};
+use app::models::issue::{AppState, IssueRecord, IssueStatus, SentryStatus};
 use app::services::sentry::IssuePage;
 use app::support::errors::AppError;
 use app::testing::{sample_issue, sample_person, sample_record};
@@ -113,4 +113,56 @@ fn a_tracked_issue_saved_without_an_assignee_is_the_users_and_unresolved() {
     assert_eq!(listed.assigned_text(), "Assigned to you");
     assert_eq!(listed.sentry_status(), Some(SentryStatus::Unresolved));
     assert!(listed.can_change_status());
+}
+
+#[test]
+fn a_refresh_says_when_an_issue_was_resolved_or_given_away() {
+    let before = tracked_issue("1", &IssueRecord::new(&sample_issue("1"), IssueStatus::Pending, 100));
+    assert_eq!(before.news_in(&sample_issue("1")), None);
+
+    let mut issue = sample_issue("1");
+    issue.sentry_status = Some(SentryStatus::Resolved);
+    assert_eq!(
+        before.news_in(&issue).as_deref(),
+        Some("WEB-1 is now resolved in Sentry.")
+    );
+    issue.assignee = Some(sample_person("Robin Vale"));
+    assert_eq!(
+        before.news_in(&issue).as_deref(),
+        Some("WEB-1 is now resolved in Sentry and is now assigned to Robin Vale.")
+    );
+    issue.sentry_status = Some(SentryStatus::Archived);
+    issue.assignee = None;
+    assert_eq!(
+        before.news_in(&issue).as_deref(),
+        Some("WEB-1 is now archived in Sentry and is no longer assigned to anyone.")
+    );
+
+    // Saved before Bugbell kept the name: the name is not news.
+    let without_name = tracked_issue("1", &sample_record("1", IssueStatus::Seen, 100));
+    assert_eq!(without_name.news_in(&sample_issue("1")), None);
+
+    let mut nobodys = sample_issue("1");
+    nobodys.assignee = None;
+    assert_eq!(
+        sentry_issue(&nobodys, &AppState::default())
+            .news_in(&sample_issue("1"))
+            .as_deref(),
+        Some("WEB-1 is now assigned to Ada Example.")
+    );
+}
+
+#[test]
+fn a_refreshed_issue_keeps_its_place_in_the_list() {
+    let mut list = SentryList::default();
+    let request = list.request_first_page();
+    list.receive(request, page(&["1", "2", "3"], None));
+
+    let mut refreshed = sample_issue("2");
+    refreshed.title = "New title".to_string();
+    list.replace(&refreshed);
+    list.replace(&sample_issue("9"));
+
+    assert_eq!(issue_ids(&list), ["1", "2", "3"]);
+    assert_eq!(list.issues()[1].title, "New title");
 }

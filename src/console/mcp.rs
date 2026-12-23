@@ -11,7 +11,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncWrite};
 
-use crate::actions::build_prompt::append_note;
+use crate::actions::build_prompt::{append_note, uses_latest_event};
 use crate::actions::take_issue_action::find_repo_path;
 use crate::config::paths::AppPaths;
 use crate::config::settings::Settings;
@@ -20,9 +20,10 @@ use crate::models::issue::{AppState, Issue, IssueRecord, IssueStatus};
 use crate::services::claude_desktop::DesktopLauncher;
 use crate::services::keychain::{Keychain, SecretStore};
 use crate::services::notifier::Notifier;
+use crate::services::opener::LinkOpener;
 use crate::services::sentry::{IssueSource, SentryClient};
 use crate::services::terminal::Launcher;
-use crate::services::watcher::{Watcher, WatcherServices};
+use crate::services::watcher::{Watcher, WatcherServices, fetch_latest_event};
 use crate::support::action::Action;
 use crate::support::errors::AppError;
 
@@ -125,6 +126,8 @@ pub struct McpTools {
     config_dir: PathBuf,
     data_dir: PathBuf,
     watcher: Mutex<Watcher>,
+    issue_source: Arc<dyn IssueSource + Send + Sync>,
+    secret_store: Arc<dyn SecretStore + Send + Sync>,
     new_issues: Arc<NewIssueCollector>,
 }
 
@@ -137,16 +140,19 @@ impl McpTools {
     ) -> McpTools {
         let new_issues = Arc::new(NewIssueCollector::default());
         let services = WatcherServices {
-            issue_source,
-            secret_store,
+            issue_source: issue_source.clone(),
+            secret_store: secret_store.clone(),
             notifier: new_issues.clone(),
             launcher: Arc::new(NoTerminal),
             desktop_launcher: Arc::new(NoTerminal),
+            link_opener: Arc::new(NoTerminal),
         };
         McpTools {
             config_dir,
             watcher: Mutex::new(Watcher::new(data_dir.clone(), Settings::default(), services)),
             data_dir,
+            issue_source,
+            secret_store,
             new_issues,
         }
     }
@@ -209,15 +215,31 @@ impl McpTools {
     }
 
     /// The exact prompt the app would send with this template (a built-in id such as `fix`, or one of the user's
-    /// own), with the safety rules unless the template turns them off, and the optional note.
+    /// own), with the safety rules unless the template turns them off, and the optional note. A template that uses the
+    /// latest event asks Sentry for it; when that fails the prompt says that the event is not loaded.
     pub fn get_prompt(&self, issue_id: &str, template_id: &str, note: Option<&str>) -> Result<String, String> {
         let settings = self.load_settings()?;
         let templates = self.load_templates()?;
-        let mut watcher = self.watcher_with(settings);
+        let needs_event = templates
+            .find(template_id)
+            .is_ok_and(|template| uses_latest_event(&template.body));
+        let mut watcher = self.watcher_with(settings.clone());
         watcher.update_templates(templates);
-        let prompt = watcher
-            .template_preview(issue_id, template_id)
+        let mut prompt = watcher
+            .template_preview(issue_id, template_id, None)
             .map_err(|error| error.to_string())?;
+        if needs_event
+            && let Ok(event) = fetch_latest_event(
+                self.issue_source.as_ref(),
+                self.secret_store.as_ref(),
+                &settings,
+                issue_id,
+            )
+        {
+            prompt = watcher
+                .template_preview(issue_id, template_id, Some(&event))
+                .map_err(|error| error.to_string())?;
+        }
         Ok(append_note(&prompt, note))
     }
 
@@ -391,7 +413,7 @@ impl Notifier for NewIssueCollector {
     }
 }
 
-/// The MCP mode never opens a terminal or Claude Desktop: Claude works in the session that called the tool.
+/// The MCP mode never opens a terminal, Claude Desktop or the browser: Claude works in the session that called the tool.
 struct NoTerminal;
 
 impl Launcher for NoTerminal {
@@ -403,6 +425,12 @@ impl Launcher for NoTerminal {
 impl DesktopLauncher for NoTerminal {
     fn open(&self, _repo_path: &Path, _prompt: &str) -> Result<(), AppError> {
         Err(AppError::NoTerminal)
+    }
+}
+
+impl LinkOpener for NoTerminal {
+    fn open(&self, link: &str) -> Result<(), AppError> {
+        Err(AppError::InvalidLink { link: link.to_string() })
     }
 }
 

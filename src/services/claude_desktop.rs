@@ -3,6 +3,7 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::actions::build_prompt::safety_rules;
+use crate::actions::quote_sentry_data::shorten_data_blocks;
 use crate::services::terminal::CommandSpec;
 use crate::support::errors::AppError;
 
@@ -75,15 +76,20 @@ pub fn desktop_link(prompt: &str, repo_path: &Path) -> String {
     )
 }
 
-/// Fits a prompt into `max_chars` characters. A longer prompt keeps the safety block and everything after it (the
+/// Fits a prompt into `max_chars` characters. Blocks of Sentry data, such as a stack trace, are shortened first, wherever
+/// they stand. A prompt that is still longer keeps the safety block and everything after it (the
 /// task and the note) whole and cuts the issue details before it short; a prompt without the safety block is cut at
 /// the end.
 pub fn shorten_prompt(prompt: &str, max_chars: usize) -> String {
     if prompt.chars().count() <= max_chars {
         return prompt.to_string();
     }
+    let prompt = shorten_data_blocks(prompt, max_chars);
+    if prompt.chars().count() <= max_chars {
+        return prompt;
+    }
     let Some(safety_start) = prompt.find(safety_rules()) else {
-        return first_chars(prompt, max_chars);
+        return first_chars(&prompt, max_chars);
     };
     let (issue_details, kept_part) = prompt.split_at(safety_start);
     let shortened_marker =

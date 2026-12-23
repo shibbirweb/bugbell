@@ -1,4 +1,4 @@
-use app::actions::describe_issue::{activity_text, events_text, full_time, time_ago};
+use app::actions::describe_issue::{activity_text, clock_time, events_text, full_time, time_ago};
 use app::models::issue::IssueStatus;
 use app::testing::sample_record;
 use jiff::Timestamp;
@@ -89,4 +89,11 @@ fn a_missing_or_odd_time_gives_no_text() {
         assert_eq!(time_ago(sentry_time, 1_766_000_000), None);
         assert_eq!(full_time(sentry_time, TimeZone::UTC), None);
     }
+}
+
+#[test]
+fn clock_time_is_the_time_of_day_in_the_users_time_zone() {
+    let two_hours_ahead = TimeZone::fixed(tz::offset(2));
+    assert_eq!(clock_time(1_767_323_045, TimeZone::UTC), "03:04");
+    assert_eq!(clock_time(1_767_323_045, two_hours_ahead), "05:04");
 }

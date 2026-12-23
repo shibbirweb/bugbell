@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use crate::actions::build_prompt::{append_note, render, render_for_editing};
 use crate::config::settings::Settings;
 use crate::config::templates::PromptTemplate;
+use crate::models::event::Event;
 use crate::models::issue::{AppState, Issue, IssueRecord};
 use crate::support::errors::AppError;
 
@@ -60,13 +61,15 @@ pub fn plan_launch(
 }
 
 /// The prompt the Issue window shows for a template before the user edits it, with `{note}` left in place. An
-/// unmapped project still gets a preview, with an empty `{repo}` and no repository line.
+/// unmapped project still gets a preview, with an empty `{repo}` and no repository line. `event` is the issue's latest
+/// event, when it is loaded.
 pub fn preview_prompt(
     state: &AppState,
     settings: &Settings,
     issue_id: &str,
     latest_issue: Option<&Issue>,
     template: &PromptTemplate,
+    event: Option<&Event>,
 ) -> Result<String, AppError> {
     let record = find_record(state, issue_id)?;
     let issue = issue_for_prompt(issue_id, record, latest_issue);
@@ -74,6 +77,7 @@ pub fn preview_prompt(
         template,
         &issue,
         find_repo_path(settings, &record.project),
+        event,
     ))
 }
 
@@ -103,6 +107,9 @@ fn issue_for_prompt(issue_id: &str, record: &IssueRecord, latest_issue: Option<&
         title: record.title.clone(),
         project: record.project.clone(),
         permalink: record.permalink.clone(),
+        priority: record.priority,
+        sentry_status: record.sentry_status,
+        assignee: record.assignee.clone(),
         ..Issue::default()
     }
 }

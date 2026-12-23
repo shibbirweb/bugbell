@@ -320,6 +320,7 @@ fn test_connection_reports_the_result(cx: &mut TestAppContext) {
     let issue_source = FakeIssueSource {
         issues: vec![sample_issue("1"), sample_issue("2")],
         fail_with: None,
+        ..FakeIssueSource::default()
     };
     let test = SettingsTest::open(settings, issue_source, cx);
     test.act(cx, |window, cx| window.click("test-connection", cx));
@@ -337,6 +338,7 @@ fn test_connection_reports_a_failure(cx: &mut TestAppContext) {
     let issue_source = FakeIssueSource {
         issues: Vec::new(),
         fail_with: Some(AppError::NotSetUp),
+        ..FakeIssueSource::default()
     };
     let test = SettingsTest::open(Settings::default(), issue_source, cx);
     test.act(cx, |window, cx| window.click("test-connection", cx));

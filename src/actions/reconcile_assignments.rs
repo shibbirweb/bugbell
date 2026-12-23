@@ -70,15 +70,7 @@ fn baseline(state: AppState, fetched: &[Issue], now: i64) -> ReconcileOutcome {
 
 /// Returns the updated record and whether a snooze just ran out.
 fn refresh_known(mut record: IssueRecord, issue: &Issue, now: i64) -> (IssueRecord, bool) {
-    record.title = issue.title.clone();
-    record.permalink = issue.permalink.clone();
-    record.level = issue.level.clone();
-    record.event_count = issue.count;
-    record.user_count = issue.user_count;
-    record.first_seen = issue.first_seen.clone();
-    record.last_seen = issue.last_seen.clone();
-    record.sentry_status = issue.sentry_status;
-    record.assignee = issue.assignee.clone();
+    record.update_from(issue);
     let is_due = record.status == IssueStatus::Snoozed && record.snooze_until.is_none_or(|until| until <= now);
     if is_due {
         record.status = IssueStatus::Pending;

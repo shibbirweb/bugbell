@@ -1,3 +1,4 @@
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -14,20 +15,21 @@ use gpui_kit::{
 };
 use jiff::tz::TimeZone;
 
-use crate::actions::build_prompt::append_note;
-use crate::actions::describe_issue::{activity_text, events_text, full_time, time_ago};
+use crate::actions::build_prompt::{append_note, uses_latest_event};
+use crate::actions::describe_issue::{activity_text, clock_time, events_text, full_time, time_ago};
 use crate::actions::filter_issues::{
     AssigneeFilter, IssueFilters, IssueListing, ListingScope, assignee_choices, project_choices, remember_assignees,
 };
 use crate::actions::list_sentry_issues::{ListedIssue, SentryList, tracked_issue};
+use crate::actions::load_latest_event::LatestEvents;
 use crate::actions::page_issue_list::{IssuePage, issue_page, next_shown_limit, show_more_text};
 use crate::actions::take_issue_action::find_repo_path;
 use crate::config::settings::{OpenClaudeIn, Settings};
 use crate::config::templates::{PromptTemplate, Templates};
-use crate::models::issue::{Assignee, IssueRecord, IssueStatus, SentryStatus};
-use crate::services::opener::open_link;
+use crate::models::event::Event;
+use crate::models::issue::{Assignee, Issue, IssueRecord, IssueStatus, Priority, SentryStatus};
 use crate::services::sentry::IssuePage as SentryPage;
-use crate::services::watcher::fetch_issue_page;
+use crate::services::watcher::{fetch_issue, fetch_issue_page, fetch_latest_event};
 use crate::support::action::Action;
 use crate::support::errors::AppError;
 use crate::ui::theme::{SPACE_L, SPACE_M, SPACE_S, SPACE_XL};
@@ -59,6 +61,13 @@ pub struct IssueWindow {
     templates: Templates,
     template_choice: Entity<SelectState<Vec<TemplateChoice>>>,
     prompt_text: Entity<TextareaState>,
+    /// The prompt as Bugbell filled it. The user edited the prompt when its text is another one.
+    filled_prompt: SharedString,
+    latest_events: LatestEvents,
+    /// The shown issue's replay opens as soon as its event is here.
+    is_replay_wanted: bool,
+    refreshing_issues: HashSet<String>,
+    refreshed_at: HashMap<String, i64>,
     note_text: Entity<InputState>,
     logo: Arc<Image>,
     status: Option<Status>,
@@ -187,6 +196,11 @@ impl IssueWindow {
             templates,
             template_choice,
             prompt_text,
+            filled_prompt: SharedString::default(),
+            latest_events: LatestEvents::default(),
+            is_replay_wanted: false,
+            refreshing_issues: HashSet::new(),
+            refreshed_at: HashMap::new(),
             note_text,
             logo: Arc::new(Image::from_bytes(ImageFormat::Png, logo_bytes.to_vec())),
             status: None,
@@ -238,6 +252,7 @@ impl IssueWindow {
 
     fn show_issue(&mut self, issue: Option<ListedIssue>, window: &mut Window, cx: &mut Context<Self>) {
         self.shown_issue = issue;
+        self.is_replay_wanted = false;
         self.note_text.update(cx, |note, cx| note.set_value("", window, cx));
         self.refresh_prompt(window, cx);
         if self.shown_issue.is_none() {
@@ -247,23 +262,238 @@ impl IssueWindow {
         cx.notify();
     }
 
-    /// Replaces the prompt with the one the chosen template gives; edits made for another template are dropped.
+    /// Replaces the prompt with the one the chosen template gives; edits made for another template are dropped. The
+    /// latest event is loaded only for a template that uses it.
     fn refresh_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let mut prompt = String::new();
-        if let (Some(shown_issue), Some(template)) = (&self.shown_issue, self.chosen_template(cx)) {
-            let watcher = &cx.global::<UiContext>().watcher;
-            let preview_result = match &shown_issue.sentry_issue {
-                Some(sentry_issue) => watcher.sentry_issue_preview(sentry_issue, &template.id),
-                None => watcher.template_preview(&shown_issue.issue_id, &template.id),
-            };
-            match preview_result {
-                Ok(preview) => prompt = preview,
-                Err(error) => self.status = Some(Status::new(Tone::Error, error.to_string())),
+        let prompt = match self.build_prompt(cx) {
+            Ok(prompt) => prompt,
+            Err(error) => {
+                self.status = Some(Status::new(Tone::Error, error.to_string()));
+                String::new()
             }
+        };
+        self.fill_prompt(prompt, window, cx);
+        if let Some(issue_id) = self.shown_issue_id()
+            && self.needs_event(cx)
+            && self.latest_events.start_loading(&issue_id)
+        {
+            self.request_event(issue_id, window, cx);
         }
+    }
+
+    /// The prompt of the shown issue for the chosen template, empty without either.
+    fn build_prompt(&self, cx: &App) -> Result<String, AppError> {
+        let (Some(shown_issue), Some(template)) = (&self.shown_issue, self.chosen_template(cx)) else {
+            return Ok(String::new());
+        };
+        let watcher = &cx.global::<UiContext>().watcher;
+        let event = self.latest_events.event(&shown_issue.issue_id);
+        match &shown_issue.sentry_issue {
+            Some(sentry_issue) => watcher.sentry_issue_preview(sentry_issue, &template.id, event),
+            None => watcher.template_preview(&shown_issue.issue_id, &template.id, event),
+        }
+    }
+
+    fn fill_prompt(&mut self, prompt: String, window: &mut Window, cx: &mut Context<Self>) {
         self.prompt_text
             .update(cx, |prompt_text, cx| prompt_text.set_value(prompt, window, cx));
+        self.filled_prompt = self.prompt_text.read(cx).value();
         cx.notify();
+    }
+
+    /// Fills the prompt again after new data came in, unless the user edited it. Returns whether it did.
+    fn refill_unedited_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.prompt_text.read(cx).value() != self.filled_prompt {
+            return false;
+        }
+        if let Ok(prompt) = self.build_prompt(cx)
+            && prompt != self.filled_prompt.as_str()
+        {
+            self.fill_prompt(prompt, window, cx);
+        }
+        true
+    }
+
+    fn needs_event(&self, cx: &App) -> bool {
+        self.chosen_template(cx)
+            .is_some_and(|template| uses_latest_event(&template.body))
+    }
+
+    /// Asks Sentry for the latest event. `latest_events` must know that it is loading.
+    fn request_event(&self, issue_id: String, window: &mut Window, cx: &mut Context<Self>) {
+        let services = cx.global::<UiContext>().services.clone();
+        let settings = cx.global::<UiContext>().watcher.settings().clone();
+        let requested_id = issue_id.clone();
+        let fetching = cx.background_spawn(async move {
+            fetch_latest_event(
+                services.issue_source.as_ref(),
+                services.secret_store.as_ref(),
+                &settings,
+                &requested_id,
+            )
+        });
+        cx.spawn_in(window, async move |issue_window, cx| {
+            let event_result = fetching.await;
+            // The window may be closed by now; then there is nobody to tell.
+            let _ = cx.update(|window, cx| {
+                issue_window.update(cx, |issue_window, cx| {
+                    issue_window.receive_event(&issue_id, event_result, window, cx);
+                })
+            });
+        })
+        .detach();
+    }
+
+    fn receive_event(
+        &mut self,
+        issue_id: &str,
+        event_result: Result<Event, AppError>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let error = self.latest_events.receive(issue_id, event_result);
+        cx.notify();
+        if !self.is_shown(issue_id) {
+            return;
+        }
+        let is_replay_wanted = std::mem::take(&mut self.is_replay_wanted);
+        if let Some(error) = error {
+            self.status = Some(Status::new(
+                Tone::Warning,
+                format!("Could not load the event details: {error}"),
+            ));
+            return;
+        }
+        let is_filled = self.refill_unedited_prompt(window, cx);
+        if !is_filled && self.needs_event(cx) {
+            self.status = Some(Status::new(
+                Tone::Neutral,
+                "The event details are loaded. Your edited prompt stays as it is.",
+            ));
+        }
+        if is_replay_wanted {
+            self.open_loaded_replay(cx);
+        }
+    }
+
+    /// Opens the replay of the latest event, which is loaded first when it is not here yet.
+    fn open_replay(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(issue_id) = self.shown_issue_id() else {
+            return;
+        };
+        self.status = None;
+        cx.notify();
+        if self.latest_events.event(&issue_id).is_some() {
+            self.open_loaded_replay(cx);
+            return;
+        }
+        self.is_replay_wanted = true;
+        if self.latest_events.start_loading(&issue_id) {
+            self.request_event(issue_id, window, cx);
+        }
+    }
+
+    fn open_loaded_replay(&mut self, cx: &mut Context<Self>) {
+        let replay_link = self.shown_issue.as_ref().and_then(|shown_issue| {
+            let event = self.latest_events.event(&shown_issue.issue_id)?;
+            event.replay_link(&shown_issue.record.permalink)
+        });
+        match replay_link {
+            Some(replay_link) => self.open_link(&replay_link, cx),
+            None => {
+                self.status = Some(Status::new(Tone::Neutral, "No replay for the latest event."));
+                cx.notify();
+            }
+        }
+    }
+
+    /// Loads the shown issue again, and its latest event when the prompt or the window already has it.
+    fn refresh_shown_issue(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(issue_id) = self.shown_issue_id() else {
+            return;
+        };
+        if !self.refreshing_issues.insert(issue_id.clone()) {
+            return;
+        }
+        self.status = None;
+        cx.notify();
+        let is_event_in_use = self.latest_events.event(&issue_id).is_some() || self.needs_event(cx);
+        if is_event_in_use && self.latest_events.start_loading_again(&issue_id) {
+            self.request_event(issue_id.clone(), window, cx);
+        }
+        let services = cx.global::<UiContext>().services.clone();
+        let settings = cx.global::<UiContext>().watcher.settings().clone();
+        let requested_id = issue_id.clone();
+        let fetching = cx.background_spawn(async move {
+            fetch_issue(
+                services.issue_source.as_ref(),
+                services.secret_store.as_ref(),
+                &settings,
+                &requested_id,
+            )
+        });
+        cx.spawn_in(window, async move |issue_window, cx| {
+            let issue_result = fetching.await;
+            let _ = cx.update(|window, cx| {
+                issue_window.update(cx, |issue_window, cx| {
+                    issue_window.receive_refresh(&issue_id, issue_result, window, cx);
+                })
+            });
+        })
+        .detach();
+    }
+
+    /// Shows the refreshed issue in its row and, when it is still on screen, in the header. A failed refresh keeps the
+    /// old values.
+    fn receive_refresh(
+        &mut self,
+        issue_id: &str,
+        issue_result: Result<Issue, AppError>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.refreshing_issues.remove(issue_id);
+        cx.notify();
+        let applied = issue_result.and_then(|issue| {
+            let is_own = cx.global_mut::<UiContext>().watcher.apply_refresh(&issue)?;
+            Ok((issue, is_own))
+        });
+        let (issue, is_own) = match applied {
+            Ok(applied) => applied,
+            Err(error) => {
+                if self.is_shown(issue_id) {
+                    self.status = Some(Status::new(
+                        Tone::Error,
+                        format!("Could not refresh the issue: {error}"),
+                    ));
+                }
+                return;
+            }
+        };
+        self.refreshed_at.insert(issue.id.clone(), unix_now());
+        self.sentry_list.replace(&issue);
+        if self.is_shown(issue_id) {
+            self.show_refreshed(&issue, is_own, cx);
+            self.refill_unedited_prompt(window, cx);
+        }
+        self.follow_list(window, cx);
+    }
+
+    fn show_refreshed(&mut self, issue: &Issue, is_own: bool, cx: &App) {
+        let Some(shown_issue) = &mut self.shown_issue else {
+            return;
+        };
+        if let Some(news) = shown_issue.news_in(issue) {
+            self.status = Some(Status::new(Tone::Neutral, news));
+        }
+        shown_issue.record.update_from(issue);
+        // An issue that a check took off the user's list is still on screen. From now on it is shown as Sentry sent it.
+        if shown_issue.sentry_issue.is_some() || !is_own {
+            let watcher = &cx.global::<UiContext>().watcher;
+            if let Ok(mut refreshed_issues) = watcher.sentry_issues(std::slice::from_ref(issue)) {
+                self.shown_issue = refreshed_issues.pop();
+            }
+        }
     }
 
     /// Follows checks, saved settings and saved templates while the window is open. The shown issue and what the
@@ -534,7 +764,10 @@ impl IssueWindow {
         let Some(template) = self.chosen_template(cx) else {
             return;
         };
-        let edited_prompt = self.prompt_text.read(cx).value();
+        let mut edited_prompt = self.prompt_text.read(cx).value();
+        if edited_prompt.trim().is_empty() {
+            edited_prompt = self.build_prompt(cx).unwrap_or_default().into();
+        }
         let note = self.note_text.read(cx).value();
         let watcher = &mut cx.global_mut::<UiContext>().watcher;
         let result = match &shown_issue.sentry_issue {
@@ -613,13 +846,23 @@ impl IssueWindow {
     }
 
     fn open_in_sentry(&mut self, cx: &mut Context<Self>) {
-        let Some(shown_issue) = &self.shown_issue else {
-            return;
-        };
-        if let Err(error) = open_link(&shown_issue.record.permalink) {
+        if let Some(shown_issue) = &self.shown_issue {
+            let issue_link = shown_issue.record.permalink.clone();
+            self.open_link(&issue_link, cx);
+        }
+    }
+
+    fn open_link(&mut self, link: &str, cx: &mut Context<Self>) {
+        if let Err(error) = cx.global::<UiContext>().services.link_opener.open(link) {
             self.status = Some(Status::new(Tone::Error, error.to_string()));
             cx.notify();
         }
+    }
+
+    fn shown_issue_id(&self) -> Option<String> {
+        self.shown_issue
+            .as_ref()
+            .map(|shown_issue| shown_issue.issue_id.clone())
     }
 
     fn chosen_template(&self, cx: &App) -> Option<PromptTemplate> {
@@ -760,8 +1003,7 @@ impl IssueWindow {
             .gap(px(3.))
             .child(
                 h_flex()
-                    .justify_between()
-                    .gap(SPACE_S)
+                    .gap(px(5.))
                     .child(
                         div()
                             .min_w_0()
@@ -771,6 +1013,11 @@ impl IssueWindow {
                             .text_color(muted_color)
                             .child(record.short_id.clone()),
                     )
+                    .children(record.priority.map(|priority| {
+                        let mark_id = SharedString::from(format!("priority-{}", issue.issue_id));
+                        render_priority_mark(mark_id, priority, cx)
+                    }))
+                    .child(div().flex_1())
                     .children(status.map(|status| status_badge(status, cx))),
             )
             .child(
@@ -887,6 +1134,7 @@ impl IssueWindow {
         let record = &issue.record;
         let muted_color = cx.theme().muted_foreground;
         let level = record.level.clone().filter(|level| !level.is_empty());
+        let is_refreshing = self.refreshing_issues.contains(&issue.issue_id);
         v_flex()
             .flex_shrink_0()
             .gap(px(6.))
@@ -905,6 +1153,20 @@ impl IssueWindow {
                     .children(issue.sentry_status().map(|status| sentry_status_badge(status, cx)))
                     .children(issue.status.map(|status| status_badge(status, cx)))
                     .child(div().flex_1())
+                    .children(self.render_refreshed_at(issue, cx))
+                    .child(
+                        Button::new("refresh-issue")
+                            .ghost()
+                            .small()
+                            .icon(Icon::new(IconName::RefreshCw))
+                            .tooltip(if is_refreshing {
+                                "Refreshing..."
+                            } else {
+                                "Refresh this issue"
+                            })
+                            .loading(is_refreshing)
+                            .on_click(cx.listener(|this, _, window, cx| this.refresh_shown_issue(window, cx))),
+                    )
                     .child(
                         Button::new("open-in-sentry")
                             .ghost()
@@ -933,12 +1195,63 @@ impl IssueWindow {
                         let level_color = level_color(&level, cx);
                         badge(capitalized(&level), level_color)
                     }))
-                    .child(div().text_sm().text_color(muted_color).child(activity_text(record))),
+                    .children(record.priority.map(|priority| {
+                        h_flex()
+                            .flex_shrink_0()
+                            .gap(px(3.))
+                            .text_sm()
+                            .text_color(muted_color)
+                            .child(render_priority_mark("priority".into(), priority, cx))
+                            .child(format!("{} priority", priority.label()))
+                    }))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_sm()
+                            .text_color(muted_color)
+                            .child(activity_text(record)),
+                    )
+                    .child(
+                        Button::new("open-replay")
+                            .ghost()
+                            .small()
+                            .label("Open replay")
+                            .mr(px(-8.))
+                            .icon(Icon::new(IconName::Play))
+                            .loading(self.is_replay_wanted)
+                            .on_click(cx.listener(|this, _, window, cx| this.open_replay(window, cx))),
+                    ),
             )
             .child(render_assignee_and_times(issue, cx))
     }
 
+    /// The time of day of the last refresh, beside its button.
+    fn render_refreshed_at(&self, issue: &ListedIssue, cx: &App) -> Option<impl IntoElement + use<>> {
+        let refreshed_at = *self.refreshed_at.get(&issue.issue_id)?;
+        let text = format!("Refreshed {}", clock_time(refreshed_at, TimeZone::system()));
+        Some(
+            div()
+                .id("refreshed-at")
+                .test_support()
+                .role(Role::Label)
+                .aria_label(text.clone())
+                .min_w_0()
+                .truncate()
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .child(text),
+        )
+    }
+
     fn render_form(&self, issue: &ListedIssue, cx: &mut Context<Self>) -> impl IntoElement {
+        let is_event_loading = self.latest_events.is_loading(&issue.issue_id) && self.needs_event(cx);
+        let prompt_hint = if is_event_loading {
+            "Loading event details..."
+        } else {
+            "You can edit the prompt first."
+        };
         v_flex()
             .flex_1()
             .min_h_0()
@@ -967,12 +1280,16 @@ impl IssueWindow {
                             )
                             .child(
                                 div()
+                                    .id("prompt-hint")
+                                    .test_support()
+                                    .role(Role::Status)
+                                    .aria_label(prompt_hint)
                                     .flex_1()
                                     .min_w_0()
                                     .truncate()
                                     .text_sm()
                                     .text_color(cx.theme().muted_foreground)
-                                    .child("You can edit the prompt first."),
+                                    .child(prompt_hint),
                             ),
                     )
                     .child(text_editor(&self.prompt_text, "Prompt", cx))
@@ -1203,7 +1520,7 @@ fn status_badge(status: IssueStatus, cx: &App) -> AnyElement {
 fn sentry_status_badge(status: SentryStatus, cx: &App) -> AnyElement {
     let color = match status {
         SentryStatus::Resolved => cx.theme().success,
-        SentryStatus::Unresolved => cx.theme().foreground.opacity(0.75),
+        SentryStatus::Unresolved | SentryStatus::Archived => cx.theme().foreground.opacity(0.75),
     };
     let text = format!("{} in Sentry", status.label());
     div()
@@ -1214,6 +1531,26 @@ fn sentry_status_badge(status: SentryStatus, cx: &App) -> AnyElement {
         .flex_shrink_0()
         .child(badge(text, color))
         .into_any_element()
+}
+
+/// An arrow up, a dash or an arrow down, so the priority can be told without its colour.
+fn render_priority_mark(mark_id: SharedString, priority: Priority, cx: &App) -> impl IntoElement + use<> {
+    let (icon_name, color) = match priority {
+        Priority::High => (IconName::ArrowUp, cx.theme().foreground),
+        Priority::Medium => (IconName::Minus, cx.theme().muted_foreground),
+        Priority::Low => (IconName::ArrowDown, cx.theme().muted_foreground),
+    };
+    let text = format!("{} priority", priority.label());
+    let tooltip_text = SharedString::from(text.clone());
+    div()
+        .id(mark_id)
+        .test_support()
+        .role(Role::Label)
+        .aria_label(text)
+        .flex_shrink_0()
+        .text_color(color)
+        .child(Icon::new(icon_name).xsmall())
+        .tooltip(move |window, cx| Tooltip::new(tooltip_text.clone()).build(window, cx))
 }
 
 fn level_color(level: &str, cx: &App) -> Hsla {

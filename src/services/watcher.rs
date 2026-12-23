@@ -11,10 +11,12 @@ use crate::actions::take_issue_action::{
 };
 use crate::config::settings::{OpenClaudeIn, Settings};
 use crate::config::templates::{PromptTemplate, Templates};
+use crate::models::event::Event;
 use crate::models::issue::{AppState, Issue, IssueRecord};
 use crate::services::claude_desktop::DesktopLauncher;
 use crate::services::keychain::SecretStore;
 use crate::services::notifier::Notifier;
+use crate::services::opener::LinkOpener;
 use crate::services::sentry::{IssuePage, IssueSource};
 use crate::services::terminal::{Launcher, write_prompt_file};
 use crate::support::action::Action;
@@ -28,6 +30,7 @@ pub struct WatcherServices {
     pub notifier: Arc<dyn Notifier + Send + Sync>,
     pub launcher: Arc<dyn Launcher + Send + Sync>,
     pub desktop_launcher: Arc<dyn DesktopLauncher + Send + Sync>,
+    pub link_opener: Arc<dyn LinkOpener + Send + Sync>,
 }
 
 /// What one poll left behind, for the tray: how many issues wait for the user and the error, if the poll failed.
@@ -222,22 +225,33 @@ impl Watcher {
     }
 
     /// Like `template_preview` for an issue the Issue window read from Sentry.
-    pub fn sentry_issue_preview(&self, issue: &Issue, template_id: &str) -> Result<String, AppError> {
+    pub fn sentry_issue_preview(
+        &self,
+        issue: &Issue,
+        template_id: &str,
+        event: Option<&Event>,
+    ) -> Result<String, AppError> {
         let template = self.templates.find(template_id)?;
         let repo_path = find_repo_path(&self.settings, &issue.project);
-        Ok(render_for_editing(template, issue, repo_path))
+        Ok(render_for_editing(template, issue, repo_path, event))
     }
 
     /// The prompt for an action as the Issue window shows it before editing; `None` for Later and Ignore.
     pub fn prompt_preview(&self, issue_id: &str, action: Action) -> Result<Option<String>, AppError> {
         match action.template_id() {
-            Some(template_id) => self.template_preview(issue_id, template_id).map(Some),
+            Some(template_id) => self.template_preview(issue_id, template_id, None).map(Some),
             None => Ok(None),
         }
     }
 
-    /// The prompt a template gives for an issue before editing, with `{note}` left where the note will go.
-    pub fn template_preview(&self, issue_id: &str, template_id: &str) -> Result<String, AppError> {
+    /// The prompt a template gives for an issue before editing, with `{note}` left where the note will go. `event` is
+    /// the issue's latest event, when it is loaded.
+    pub fn template_preview(
+        &self,
+        issue_id: &str,
+        template_id: &str,
+        event: Option<&Event>,
+    ) -> Result<String, AppError> {
         let template = self.templates.find(template_id)?;
         let state = AppState::load(&self.data_dir)?;
         preview_prompt(
@@ -246,7 +260,25 @@ impl Watcher {
             issue_id,
             self.latest_issues.get(issue_id),
             template,
+            event,
         )
+    }
+
+    /// Takes over one issue the user refreshed and returns whether it is still one of the user's own. Only then it is
+    /// saved, and Bugbell's own status never changes. Not a check: it notifies nothing.
+    pub fn apply_refresh(&mut self, issue: &Issue) -> Result<bool, AppError> {
+        if !AppState::load(&self.data_dir)?.issues.contains_key(&issue.id) {
+            return Ok(false);
+        }
+        let is_own = AppState::with_state(&self.data_dir, |state| {
+            let Some(record) = state.issues.get_mut(&issue.id) else {
+                return Ok(false);
+            };
+            record.update_from(issue);
+            Ok(true)
+        })?;
+        self.latest_issues.insert(issue.id.clone(), issue.clone());
+        Ok(is_own)
     }
 
     /// The pending issues with their ids, oldest first, for the New view.
@@ -347,6 +379,28 @@ pub fn fetch_issue_page(
 ) -> Result<IssuePage, AppError> {
     let token = token_when_set_up(secret_store, settings)?;
     issue_source.fetch_page(settings, &token, listing, cursor)
+}
+
+/// Reads the token and fetches one issue as it is now, for Refresh.
+pub fn fetch_issue(
+    issue_source: &dyn IssueSource,
+    secret_store: &dyn SecretStore,
+    settings: &Settings,
+    issue_id: &str,
+) -> Result<Issue, AppError> {
+    let token = token_when_set_up(secret_store, settings)?;
+    issue_source.fetch_issue(settings, &token, issue_id)
+}
+
+/// Reads the token and fetches the latest event of one issue. It is never saved.
+pub fn fetch_latest_event(
+    issue_source: &dyn IssueSource,
+    secret_store: &dyn SecretStore,
+    settings: &Settings,
+    issue_id: &str,
+) -> Result<Event, AppError> {
+    let token = token_when_set_up(secret_store, settings)?;
+    issue_source.fetch_latest_event(settings, &token, issue_id)
 }
 
 fn token_when_set_up(secret_store: &dyn SecretStore, settings: &Settings) -> Result<String, AppError> {

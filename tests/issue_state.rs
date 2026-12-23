@@ -1,6 +1,6 @@
 use std::fs;
 
-use app::models::issue::{AppState, IssueStatus};
+use app::models::issue::{AppState, IssueStatus, Priority, SentryStatus};
 use app::support::action::Action;
 use app::support::errors::AppError;
 use app::testing::{TempDir, sample_person, sample_record};
@@ -411,4 +411,26 @@ fn a_saved_assignee_has_no_email() {
     assert!(!state_text.contains("example.com"), "{state_text}");
     let loaded = AppState::load(data_dir.path()).unwrap();
     assert_eq!(loaded.issues["1"].assignee.as_ref().unwrap().label(), "Ada Example");
+}
+
+#[test]
+fn a_priority_is_saved_and_an_older_file_without_one_loads() {
+    let data_dir = TempDir::new("state-priority");
+    fs::write(
+        data_dir.path().join("state.json"),
+        r#"{"baselined": true, "issues": {"1": {"short_id": "WEB-1", "title": "Old", "status": "pending"}}}"#,
+    )
+    .unwrap();
+
+    let mut state = AppState::load(data_dir.path()).unwrap();
+    assert_eq!(state.issues["1"].priority, None);
+
+    let record = state.issues.get_mut("1").unwrap();
+    record.priority = Some(Priority::High);
+    record.sentry_status = Some(SentryStatus::Archived);
+    state.save(data_dir.path()).unwrap();
+
+    let saved_text = fs::read_to_string(data_dir.path().join("state.json")).unwrap();
+    assert!(saved_text.contains(r#""priority": "high""#), "{saved_text}");
+    assert_eq!(AppState::load(data_dir.path()).unwrap(), state);
 }

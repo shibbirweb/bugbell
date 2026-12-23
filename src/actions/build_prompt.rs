@@ -1,7 +1,9 @@
 use std::path::Path;
 
+use crate::actions::describe_event::event_value;
 use crate::config::templates::PromptTemplate;
-use crate::models::issue::Issue;
+use crate::models::event::{Breadcrumb, Event, EventException, EventRequest, EventTag, StackFrame};
+use crate::models::issue::{Assignee, AssigneeKind, Issue, Priority, SentryStatus};
 use crate::support::action::Action;
 
 /// The first prompt Claude Code gets for a launch action: its built-in template with the default text, filled from
@@ -15,15 +17,35 @@ pub fn build_prompt(action: Action, issue: &Issue, repo_path: Option<&Path>, not
 /// empty), an unknown `{name}` stays as written, and the note goes where `{note}` is or under "Note from me:" at the
 /// end.
 pub fn render(template: &PromptTemplate, issue: &Issue, repo_path: Option<&Path>, note: Option<&str>) -> String {
-    append_note(&render_for_editing(template, issue, repo_path), note)
+    append_note(&render_for_editing(template, issue, repo_path, None), note)
 }
 
-/// Like `render`, but `{note}` stays in the text, so the user sees where a note typed later will go.
-pub fn render_for_editing(template: &PromptTemplate, issue: &Issue, repo_path: Option<&Path>) -> String {
+/// Like `render`, but `{note}` stays in the text, so the user sees where a note typed later will go. The placeholders
+/// of the latest event are filled from `event`; without one they say that it is not loaded.
+pub fn render_for_editing(
+    template: &PromptTemplate,
+    issue: &Issue,
+    repo_path: Option<&Path>,
+    event: Option<&Event>,
+) -> String {
     let body = place_safety_block(&template.body, template.include_safety_check);
     fill_placeholders(&body, |name| {
-        placeholder_value(name, issue, repo_path, template.include_safety_check)
+        let value = placeholder_value(name, issue, repo_path, event, template.include_safety_check)?;
+        // The user's note is filled in later, and must not land inside a value that happens to say `{note}`.
+        Some(value.replace("{note}", "{ note }"))
     })
+}
+
+/// Whether the text uses a placeholder that needs the issue's latest event from Sentry.
+pub fn uses_latest_event(body: &str) -> bool {
+    let mut is_used = false;
+    fill_placeholders(body, |name| {
+        is_used |= placeholders()
+            .iter()
+            .any(|placeholder| placeholder.name == name && placeholder.group == PlaceholderGroup::LatestEvent);
+        None
+    });
+    is_used
 }
 
 /// One placeholder a template can use and what it means, as the Templates window lists it.
@@ -31,68 +53,70 @@ pub fn render_for_editing(template: &PromptTemplate, issue: &Issue, repo_path: O
 pub struct Placeholder {
     pub name: &'static str,
     pub meaning: &'static str,
+    pub group: PlaceholderGroup,
+}
+
+/// Where a placeholder's value comes from. Only the latest event needs a request of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlaceholderGroup {
+    Issue,
+    LatestEvent,
+}
+
+impl PlaceholderGroup {
+    pub fn label(self) -> &'static str {
+        match self {
+            PlaceholderGroup::Issue => "Issue",
+            PlaceholderGroup::LatestEvent => "Latest event",
+        }
+    }
 }
 
 /// Every placeholder `render` fills, in the order the Templates window lists them. The one list the variables panel,
 /// the unknown-name warning and the tests read.
-pub fn placeholders() -> [Placeholder; 14] {
+pub fn placeholders() -> [Placeholder; 28] {
+    let of_issue = |name, meaning| Placeholder {
+        name,
+        meaning,
+        group: PlaceholderGroup::Issue,
+    };
+    let of_event = |name, meaning| Placeholder {
+        name,
+        meaning,
+        group: PlaceholderGroup::LatestEvent,
+    };
     [
-        Placeholder {
-            name: "link",
-            meaning: "Link to the issue in Sentry",
-        },
-        Placeholder {
-            name: "short_id",
-            meaning: "The issue's short id",
-        },
-        Placeholder {
-            name: "title",
-            meaning: "The error message",
-        },
-        Placeholder {
-            name: "project",
-            meaning: "The Sentry project",
-        },
-        Placeholder {
-            name: "repo",
-            meaning: "The local repo folder mapped to the project",
-        },
-        Placeholder {
-            name: "culprit",
-            meaning: "Where in the code the error happened",
-        },
-        Placeholder {
-            name: "level",
-            meaning: "How serious it is: error, warning, ...",
-        },
-        Placeholder {
-            name: "events",
-            meaning: "How many times the error happened",
-        },
-        Placeholder {
-            name: "users",
-            meaning: "How many users it affected",
-        },
-        Placeholder {
-            name: "first_seen",
-            meaning: "When Sentry first saw it",
-        },
-        Placeholder {
-            name: "last_seen",
-            meaning: "When Sentry last saw it",
-        },
-        Placeholder {
-            name: "note",
-            meaning: "Your note from the Issue window; without it the note goes at the end",
-        },
-        Placeholder {
-            name: "details",
-            meaning: "The issue header the built-in prompts start with",
-        },
-        Placeholder {
-            name: "safety",
-            meaning: "Where the safety check goes; without it, first",
-        },
+        of_issue("link", "Link to the issue in Sentry"),
+        of_issue("short_id", "The short id, such as WEB-BACKEND-3K"),
+        of_issue("issue_id", "Sentry's issue number, as in the link"),
+        of_issue("title", "The error message"),
+        of_issue("project", "The Sentry project"),
+        of_issue("repo", "The local repo folder mapped to the project"),
+        of_issue("culprit", "Where in the code the error happened"),
+        of_issue("level", "The kind of event: error, warning, ..."),
+        of_issue("priority", "How urgent Sentry or a teammate rates it"),
+        of_issue("events", "How many times the error happened"),
+        of_issue("users", "How many users it affected"),
+        of_issue("first_seen", "When Sentry first saw it"),
+        of_issue("last_seen", "When Sentry last saw it"),
+        of_issue("assignee", "Who it is assigned to in Sentry"),
+        of_issue("sentry_status", "Unresolved, resolved or archived in Sentry"),
+        of_issue(
+            "note",
+            "Your note from the Issue window; without it the note goes at the end",
+        ),
+        of_issue("details", "The issue header the built-in prompts start with"),
+        of_issue("safety", "Where the safety check goes; without it, first"),
+        of_event("stacktrace", "The error and its frames, the failing one first"),
+        of_event("exception", "Only the error's type and message"),
+        of_event("environment", "Where the app ran, such as production"),
+        of_event("release", "The app's release"),
+        of_event("tags", "The tags, without those about the user"),
+        of_event("request", "Method and address, without the query"),
+        of_event("breadcrumbs", "The last 10 steps before it, newest first"),
+        of_event("event_time", "When this event happened"),
+        of_event("event_link", "Link to this event in Sentry"),
+        of_event("replay_link", "Link to its session replay"),
     ]
 }
 
@@ -106,12 +130,77 @@ pub fn preview_issue() -> Issue {
         project: "web-backend".to_string(),
         permalink: "https://acme.sentry.io/issues/4512987301/".to_string(),
         level: Some("error".to_string()),
+        priority: Some(Priority::High),
         count: Some(1284),
         user_count: Some(37),
         first_seen: Some("2026-12-02T08:14:09Z".to_string()),
         last_seen: Some("2026-12-18T16:41:55Z".to_string()),
-        sentry_status: None,
-        assignee: None,
+        sentry_status: Some(SentryStatus::Unresolved),
+        assignee: Some(Assignee {
+            kind: AssigneeKind::User,
+            id: "7".to_string(),
+            name: "Ada Example".to_string(),
+            email: None,
+        }),
+    }
+}
+
+/// The made-up latest event of the sample issue.
+pub fn preview_event() -> Event {
+    let text = |text: &str| Some(text.to_string());
+    let tag = |key: &str, value: &str| EventTag {
+        key: key.to_string(),
+        value: value.to_string(),
+    };
+    let breadcrumb = |time: &str, category: &str, message: &str| Breadcrumb {
+        time: text(time),
+        category: text(category),
+        message: text(message),
+    };
+    Event {
+        id: text("4f1c9e0b7a2d4c58b6e3d1f0a9c87b65"),
+        created_at: text("2026-12-18T16:41:55Z"),
+        release: text("web-backend@2.14.0"),
+        tags: vec![
+            tag("environment", "production"),
+            tag("browser", "Chrome 143.0"),
+            tag("os", "Windows 11"),
+        ],
+        exceptions: vec![EventException {
+            kind: text("TypeError"),
+            message: text("Cannot read properties of undefined (reading 'total')"),
+            frames: vec![
+                StackFrame {
+                    function: text("dispatchEvent"),
+                    file: text("node_modules/framework/events.js"),
+                    line: Some(210),
+                    column: Some(9),
+                    is_in_app: false,
+                    source_lines: Vec::new(),
+                },
+                StackFrame {
+                    function: text("calculateOrderTotal"),
+                    file: text("app/services/checkout.js"),
+                    line: Some(42),
+                    column: Some(22),
+                    is_in_app: true,
+                    source_lines: vec![
+                        (41, "  const cart = carts.get(order.cartId);".to_string()),
+                        (42, "  const amount = cart.total;".to_string()),
+                        (43, "  return amount + order.shipping;".to_string()),
+                    ],
+                },
+            ],
+        }],
+        breadcrumbs: vec![
+            breadcrumb("2026-12-18T16:41:48Z", "navigation", "/cart to /checkout"),
+            breadcrumb("2026-12-18T16:41:54Z", "ui.click", "button#place-order"),
+        ],
+        request: Some(EventRequest {
+            method: text("POST"),
+            url: "https://shop.example.com/checkout".to_string(),
+        }),
+        replay_id: text("a81d5c3e9f604b72a1c4e6d80b3f2975"),
     }
 }
 
@@ -131,7 +220,13 @@ pub fn preview_value(name: &str) -> Option<String> {
     if name == "note" {
         return Some(preview_note().to_string());
     }
-    placeholder_value(name, &preview_issue(), Some(preview_repo_path()), true)
+    placeholder_value(
+        name,
+        &preview_issue(),
+        Some(preview_repo_path()),
+        Some(&preview_event()),
+        true,
+    )
 }
 
 /// Every `{name}` in the body that is not a known placeholder, once each, in order of first use. Braces around
@@ -264,11 +359,13 @@ fn placeholder_value(
     name: &str,
     issue: &Issue,
     repo_path: Option<&Path>,
+    event: Option<&Event>,
     include_safety_check: bool,
 ) -> Option<String> {
     let value = match name {
         "link" => issue.permalink.clone(),
         "short_id" => issue.short_id.clone(),
+        "issue_id" => issue.id.clone(),
         "title" => issue.title.clone(),
         "project" => issue.project.clone(),
         "repo" => repo_path
@@ -276,6 +373,10 @@ fn placeholder_value(
             .unwrap_or_default(),
         "culprit" => issue.culprit.clone().unwrap_or_default(),
         "level" => issue.level.clone().unwrap_or_default(),
+        "priority" => issue
+            .priority
+            .map(|priority| priority.label().to_lowercase())
+            .unwrap_or_default(),
         "events" => issue.count.map(|count| count.to_string()).unwrap_or_default(),
         "users" => issue
             .user_count
@@ -283,10 +384,15 @@ fn placeholder_value(
             .unwrap_or_default(),
         "first_seen" => issue.first_seen.clone().unwrap_or_default(),
         "last_seen" => issue.last_seen.clone().unwrap_or_default(),
+        "assignee" => issue.assignee.as_ref().map(Assignee::label).unwrap_or_default(),
+        "sentry_status" => issue
+            .sentry_status
+            .map(|sentry_status| sentry_status.label().to_lowercase())
+            .unwrap_or_default(),
         "details" => issue_header(issue, repo_path),
         "safety" if include_safety_check => safety_rules().to_string(),
         "safety" => String::new(),
-        _ => return None,
+        _ => return event_value(name, event, &issue.permalink),
     };
     Some(value)
 }
