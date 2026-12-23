@@ -90,7 +90,8 @@ pub fn list_row(
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
     let hover_color = cx.theme().foreground.opacity(0.06);
-    let selected_color = cx.theme().primary.opacity(0.24);
+    let selected_opacity = if cx.theme().is_dark() { 0.15 } else { 0.24 };
+    let selected_color = cx.theme().primary.opacity(selected_opacity);
     div()
         .id(row_id)
         .test_support()

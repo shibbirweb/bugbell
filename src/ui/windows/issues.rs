@@ -543,6 +543,7 @@ impl IssueWindow {
                             .ghost()
                             .small()
                             .label("Open in Sentry")
+                            .mr(px(-8.))
                             .icon(Icon::new(IconName::ExternalLink))
                             .on_click(cx.listener(|this, _, _, cx| this.open_in_sentry(cx))),
                     ),
@@ -666,6 +667,7 @@ impl IssueWindow {
                 Button::new("later")
                     .ghost()
                     .label("Later")
+                    .ml(px(-10.))
                     .on_click(cx.listener(|this, _, window, cx| this.change_status(Action::Later, window, cx))),
             )
             .child(
