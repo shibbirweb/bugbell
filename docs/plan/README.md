@@ -247,7 +247,7 @@ Parallel runs (D21, D27): parts 3 and 4 may run at the same time after part 2, a
 - [x] Part 7f GPUI trial (2026-12-23, go; branch `part-7f` is never merged)
 - [x] Part 7g GPUI shell and Settings window (2026-12-23, merged into `main` with 7h; the rest of the hands-on check is in part 9, D52)
 - [x] Part 7h GPUI Issue and Templates windows (2026-12-23, merged into `main`; the user's approval of the look is in part 9, D52)
-- [ ] Part 7i assignee, resolved issues and clearer badges
+- [ ] Part 7i assignee, resolved issues and clearer badges (stopped at step 10: code written, not committed, not built)
 - [ ] Part 7j stack trace and event variables
 - [ ] Part 7k full issue details in the Issue window
 - [ ] Part 7l filters for every issue field
@@ -323,6 +323,7 @@ Parallel runs (D21, D27): parts 3 and 4 may run at the same time after part 2, a
 - D62 (2026-12-23): the Issue window gets filters for every issue field that Sentry can search, with a search box and a sort order. Filters only change what the window lists, never the notifications or the count. Reason: the user asked for a "filter for every values where possible"; the search box and the sort order were the advisor's addition.
 - D63 (2026-12-23): the first release comes after all parts (7i, 7j, 7k, 7l, and 7m since D64), with the one full test just before it. Reason: the user's choice, "After all parts", over releasing after 7j. The advisor starts each next part when the one before it is done and its CI is green.
 - D64 (2026-12-23): part 7m adds five features the advisor chose: a click on a notification opens the issue, notifications for issues that come back or get worse, quiet hours, a history of started sessions, and Copy summary. Reason: the user asked the advisor to add what helps; these save time without interrupting (D5). No further features before the first release unless the user asks. Left for later: resolving and assigning from Bugbell (needs a token with write access), a notice about new Bugbell versions, a keyboard shortcut that works in every app.
+- D65 (2026-12-23): for parts 7i to 7m the user gave the advisor a standing yes to commit and push to the branch `part-9` ("Yes, all parts"), after a review and a scan for private names. A part session whose permission check refuses a commit or push leaves its work uncommitted, says so with the commit message it wants, and stops; it does not look for another way. The yes does not cover `main` (the merge waits for the full test), releases or other repositories.
 
 ## Handoff
 
@@ -353,6 +354,16 @@ Part 9: (2026-12-23, not done: steps 1 to 4 done; the full test is paused at its
   5. Pause, then Resume, then Check now: menu texts, and `state.json` stays unchanged while paused.
   6. A new issue: remove one record from `state.json` under the lock, with the user's yes, then Check now: one notification, count 1.
   7. Issue window, look in light and dark, smallest size, New and All assigned, Show more, arrow keys, Tab, Escape.
+     From part 7i, at the same step:
+     - The four views and the filter fit at the smallest size; New and Mine show your name, events and last seen on each row.
+     - Everyone: issues of several people and Unassigned ones, only from the mapped projects; Show more; Refresh.
+     - The filter: Me, Unassigned, one person and one team give the same issues as the same search in Sentry (F7i01 is not tried on the real Sentry).
+     - The project filter in all four views, alone and with the assignee filter; the count in the menu bar stays the same; an empty list names the filter and Clear filters works.
+     - Resolved: your resolved issues, marked "Resolved in Sentry"; no Later or Ignore there, nor on other people's issues.
+     - The badges Opened and Seen on the issues from before; the known gaps are in F7i03.
+     - First seen and Last seen: hold the pointer over them for the full date and time, in local time.
+     - After Everyone and Resolved were used, Check now changes neither the count nor sends a notification for them, and `state.json` holds no other person's name.
+     - Start in terminal for someone else's issue, only if the user wants it: it shows Opened, and `opened_elsewhere` in `state.json` has its id.
   8. Issue window: choose an action, type and paste in the prompt, add a note, Copy prompt, Open in Sentry; Check now leaves the text alone.
   9. Real issue, the user picks it: Later, and it returns after the snooze (set to 1 minute for this).
   10. Real issue, the user picks it: Ignore; the count follows and it stays away after Check now.
@@ -364,6 +375,16 @@ Part 9: (2026-12-23, not done: steps 1 to 4 done; the full test is paused at its
 - Decisions: D53. Facts F901 to F906. Checks C01 to C10.
 - Files: `.github/workflows/{ci,release}.yml`, `README.md`, `AGENTS.md`, `THIRD_PARTY_NOTICES.md`, `website/src/` (five files). Plan: `README.md`, `facts.md`, `checks.md`, uncommitted for the advisor. No local Rust build.
 - Open questions: should the arm64 build also move to the Intel runner (cross-compiled)? A release otherwise waits for the same scarce arm64 runner, which was lost three times on this day (`main` once, `part-9` twice). Asked, not answered yet.
+
+Part 7i: (2026-12-23, not done: stopped at step 10, before the commit)
+- Done: steps 1 to 9 as code, tests and docs, except the new README screenshots, which come from the CI images. Everything is in `worktrees/part-9` on `part-9`, uncommitted, on top of `b7b56e4`. `cargo fmt --check` is clean and the private-name scan of the diff finds nothing. Nothing was compiled and no test has run: that needs CI.
+- Pushed on 2026-12-23 as `f2f4173`, after the user approved it in the part's session. CI run 51348376526.
+- Left: commit and push, get CI green with both Mac builds, look at the window images in light and dark (also `issues-everyone-small`), replace `resources/readme/issues-{light,dark}.png` with the Everyone images, tick Status.
+- How it works: New and Mine still come from `state.json`. Everyone and Resolved ask Sentry for one page when opened, on Show more, on Refresh and after saved settings change, never on a check. The issues live in memory in the window. `state.json` gains `opened_elsewhere` (ids only) and, on the user's own records, the assignee, the Sentry status and first and last seen. Filter names come from the loaded issues (F7i02).
+- Filters (D60), for part 7l: the state, the choices and the Sentry query are in one pure place, `src/actions/filter_issues.rs`. `IssueFilters` holds the choices, `keeps` filters saved records, `offered_in` drops what a view does not offer, `description` names the active filters, and `sentry_query` builds the search text and the project list. Every searched value goes through `quoted`, which quotes and escapes it; projects go into the `project` parameter. In the window, `render_filters` in `src/ui/windows/issues.rs` is the only spot with filter controls. Tests: `tests/filter_issues.rs`.
+- The project filter: New and Mine offer the projects of the user's own issues, Everyone the mapped ones, Resolved both plus those of the loaded issues. A choice a view does not offer is not applied there, but comes back in a view that has it.
+- Tests changed: "handled" renamed in the existing ones, `AppState` literals filled with `..AppState::default()`, the All assigned button ids renamed.
+- Facts F7i01 to F7i04. The new hands-on checks are under step 7 of the list in `Part 9:`.
 
 Part 7h: (2026-12-23, done; no hands-on check, D52)
 - Done: steps 1 to 8. Branch `gpui`, head `1aacff2`, 5 commits on `3791b6f`, pushed, not merged. The Issue and Templates windows are rebuilt on GPUI, Slint is gone, and `git grep -i slint` finds nothing outside `docs/plan/`.
