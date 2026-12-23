@@ -331,6 +331,7 @@ Parallel runs (D21, D27): parts 3 and 4 may run at the same time after part 2, a
 - D68 (2026-12-24): all feature code is finished and joined first, then CI checks it once for all parts; parts no longer wait for a CI run of their own. Reason: the user's words, "keep develop the app. in last we will check the ci, as we are getting shortage of mac in CI".
 - D69 (2026-12-24): `part-9` is merged into `main` before the full test, not after it. Reason: the user tried the newest app, said "looks good" and chose "Merge now". Changes the order in D52; the full test still comes before the first release, above all the click on a real notification and the number fields in Settings (F7g08).
 - D70 (2026-12-24): the first release, 0.1.0, has macOS, Windows and Linux files, and the user asked the advisor to make it: "i tested it's working. now make release and there should be windows and linux app also there". That closes the full test. New part 10 gets Windows and Linux to build and pass first; both are published as a preview, because nobody has tried them by hand. The Release workflow builds the arm64 Mac app on Intel, as CI does (D67). The advisor starts the Release workflow with `minor` once part 10 is merged and `main` is green.
+- D71 (2026-12-24): on Windows, web links and the Claude Desktop link open with `rundll32 url.dll,FileProtocolHandler`. Replaces D38: `explorer` delivered none of the test links on a real Windows machine (F1001). The Claude Desktop link is kept short enough for a Windows command line.
 
 ## Handoff
 
