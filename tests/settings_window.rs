@@ -174,6 +174,8 @@ fn a_refused_save_says_why_and_saves_nothing(cx: &mut TestAppContext) {
         replace_text("Sentry URL", "https://sentry.example", window, cx);
         replace_text("Check every", "0", window, cx);
         window.press("enter", cx);
+    });
+    test.act(cx, |window, _| {
         let reason = window.find("save-status").label().unwrap_or_default().to_string();
         assert!(reason.contains("Check every"), "{reason}");
     });
