@@ -36,16 +36,6 @@ jobs:
       - name: cargo test
         run: cargo test
 
-  window-images:
-    name: window images
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
-
       - name: Render the windows to images
         run: cargo test --test window_images
 
