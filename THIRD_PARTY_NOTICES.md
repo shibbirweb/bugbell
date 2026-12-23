@@ -57,6 +57,8 @@ depends on, come with its source on crates.io.
 | `async-channel` | 2.5.0 | Apache-2.0 OR MIT |
 | `tray-icon` | 0.28.0 | MIT OR Apache-2.0 |
 | `notify-rust` | 4.19.0 | MIT OR Apache-2.0 |
+| `objc2` | 0.6.5 | MIT |
+| `objc2-foundation` | 0.3.2 | MIT |
 | `keyring` | 4.2.0 | MIT OR Apache-2.0 |
 | `serde` | 1.0.230 | MIT OR Apache-2.0 |
 | `serde_json` | 1.0.157 | MIT OR Apache-2.0 |

@@ -31,6 +31,8 @@ fn default_settings_match_the_documented_values() {
     assert_eq!(settings.org_slug, "");
     assert_eq!(settings.poll_minutes, 5);
     assert_eq!(settings.snooze_minutes, 30);
+    assert!(settings.notify_changes);
+    assert!(!settings.quiet_hours.is_on);
     assert_eq!(settings.claude_command, "claude");
     assert_eq!(settings.open_claude_in, OpenClaudeIn::Terminal);
     assert!(!settings.start_at_login);
@@ -73,6 +75,8 @@ fn settings_file_uses_the_documented_format() {
             "org_slug": "",
             "poll_minutes": 5,
             "snooze_minutes": 30,
+            "notify_changes": true,
+            "quiet_hours": { "is_on": false, "from": "20:00", "to": "09:00" },
             "claude_command": "claude",
             "open_claude_in": "terminal",
             "start_at_login": false,
@@ -366,4 +370,28 @@ fn app_folders_resolve_with_the_bundle_identifier() {
         );
         assert_eq!(app_paths.data_dir, app_paths.config_dir);
     }
+}
+
+#[test]
+fn quiet_hours_load_back_and_a_time_that_is_none_is_reported() {
+    let config_dir = TempDir::new("settings-quiet-hours");
+    let settings_file = config_dir.path().join("settings.json");
+    fs::write(
+        &settings_file,
+        r#"{"notify_changes": false, "quiet_hours": {"is_on": true, "from": "22:30"}}"#,
+    )
+    .unwrap();
+
+    let loaded = Settings::load(config_dir.path()).unwrap();
+
+    assert!(!loaded.notify_changes);
+    assert!(loaded.quiet_hours.is_on);
+    assert_eq!(loaded.quiet_hours.from.to_string(), "22:30");
+    assert_eq!(loaded.quiet_hours.to.to_string(), "09:00");
+    loaded.save(config_dir.path()).unwrap();
+    assert_eq!(Settings::load(config_dir.path()).unwrap(), loaded);
+
+    fs::write(&settings_file, r#"{"quiet_hours": {"from": "25:00"}}"#).unwrap();
+    let error = Settings::load(config_dir.path()).unwrap_err();
+    assert!(error.to_string().contains("25:00"), "{error}");
 }

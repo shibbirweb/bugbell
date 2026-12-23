@@ -1,10 +1,12 @@
 use std::fs;
 use std::path::PathBuf;
 
+use app::actions::remember_views::IssueViews;
 use app::actions::settings_form::{
     SettingsForm, form_from_settings, mapping_problem, missing_repo_folders, number_from_text, open_claude_in_at,
     open_claude_in_index, open_claude_in_labels, settings_from_form, token_to_save,
 };
+use app::config::quiet_hours::{QuietHours, TimeOfDay};
 use app::config::settings::{OpenClaudeIn, ProjectMapping, Settings};
 use app::support::errors::AppError;
 use app::testing::TempDir;
@@ -15,6 +17,10 @@ fn filled_form() -> SettingsForm {
         org_slug: " acme ".to_string(),
         poll_minutes: 10,
         snooze_minutes: 45,
+        notify_changes: false,
+        has_quiet_hours: true,
+        quiet_from: " 22:30 ".to_string(),
+        quiet_to: "7:00".to_string(),
         claude_command: " claude ".to_string(),
         open_claude_in: OpenClaudeIn::ClaudeDesktop,
         start_at_login: true,
@@ -34,6 +40,12 @@ fn a_filled_form_becomes_trimmed_settings() {
             org_slug: "acme".to_string(),
             poll_minutes: 10,
             snooze_minutes: 45,
+            notify_changes: false,
+            quiet_hours: QuietHours {
+                is_on: true,
+                from: TimeOfDay::parse("22:30").unwrap(),
+                to: TimeOfDay::parse("07:00").unwrap(),
+            },
             claude_command: "claude".to_string(),
             open_claude_in: OpenClaudeIn::ClaudeDesktop,
             start_at_login: true,
@@ -48,6 +60,7 @@ fn a_filled_form_becomes_trimmed_settings() {
                     repo_path: PathBuf::from("/path/to/api"),
                 },
             ],
+            issue_views: IssueViews::default(),
         }
     );
 }
@@ -223,4 +236,26 @@ fn a_number_field_takes_only_whole_numbers_in_its_range() {
             "{error}"
         );
     }
+}
+
+#[test]
+fn quiet_hours_need_two_different_times_only_while_they_are_on() {
+    let quiet_hours_for = |has_quiet_hours: bool, quiet_from: &str, quiet_to: &str| {
+        let form = SettingsForm {
+            has_quiet_hours,
+            quiet_from: quiet_from.to_string(),
+            quiet_to: quiet_to.to_string(),
+            ..filled_form()
+        };
+        settings_from_form(&form).map(|settings| settings.quiet_hours)
+    };
+
+    for (quiet_from, quiet_to) in [("20:00", "20:00"), ("20:00", ""), ("8 pm", "09:00"), ("24:00", "09:00")] {
+        let error = quiet_hours_for(true, quiet_from, quiet_to).unwrap_err();
+        assert!(error.to_string().contains("Quiet hours"), "{error}");
+        assert!(!quiet_hours_for(false, quiet_from, quiet_to).unwrap().is_on);
+    }
+    assert_eq!(quiet_hours_for(false, "20:00", ""), Ok(QuietHours::default()));
+    let kept_times = quiet_hours_for(false, "22:30", "07:00").unwrap();
+    assert_eq!(kept_times.from.to_string(), "22:30");
 }

@@ -149,7 +149,7 @@ impl McpTools {
         };
         McpTools {
             config_dir,
-            watcher: Mutex::new(Watcher::new(data_dir.clone(), Settings::default(), services)),
+            watcher: Mutex::new(Watcher::new(data_dir.clone(), Settings::default(), services).without_quiet_hours()),
             data_dir,
             issue_source,
             secret_store,

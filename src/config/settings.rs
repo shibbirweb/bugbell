@@ -5,6 +5,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 use crate::actions::remember_views::IssueViews;
+use crate::config::quiet_hours::QuietHours;
 use crate::support::errors::AppError;
 use crate::support::json_file::{read_json_or_default, write_json_atomic};
 
@@ -16,6 +17,9 @@ pub struct Settings {
     pub org_slug: String,
     pub poll_minutes: u32,
     pub snooze_minutes: u32,
+    /// Also notify when a known issue comes back or gets worse.
+    pub notify_changes: bool,
+    pub quiet_hours: QuietHours,
     pub claude_command: String,
     pub open_claude_in: OpenClaudeIn,
     pub start_at_login: bool,
@@ -54,6 +58,8 @@ impl Default for Settings {
             org_slug: String::new(),
             poll_minutes: 5,
             snooze_minutes: 30,
+            notify_changes: true,
+            quiet_hours: QuietHours::default(),
             claude_command: "claude".to_string(),
             open_claude_in: OpenClaudeIn::Terminal,
             start_at_login: false,

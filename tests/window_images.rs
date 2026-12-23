@@ -5,8 +5,9 @@ use std::sync::{Arc, Mutex};
 
 use app::actions::build_prompt::preview_event;
 use app::actions::load_issue_details::{DetailAnswer, DetailQuery, EventChoice};
-use app::config::settings::{ProjectMapping, Settings};
-use app::models::issue::{AppState, Assignee, Issue, IssueRecord, IssueStatus, Priority, SentryStatus};
+use app::config::settings::{OpenClaudeIn, ProjectMapping, Settings};
+use app::models::history::StartedSession;
+use app::models::issue::{AppState, Assignee, Issue, IssueRecord, IssueStatus, Priority, SentryStatus, Substatus};
 use app::services::sentry_details_json::{
     parse_attachments, parse_event_details, parse_feedback, parse_issue_details, parse_suspect_commits,
     parse_tag_spreads,
@@ -45,6 +46,7 @@ fn main() {
         });
         render("settings-choice", Vec::new(), windows::settings::open, |window, cx| {
             window.click("start-at-login", cx);
+            window.click("quiet-hours", cx);
             window.click("open-claude-in", cx);
         });
         render("issues", made_up_issues(), windows::issues::open, |window, cx| {
@@ -162,6 +164,15 @@ fn main() {
             ("details-request", scroll_to_request),
             ("details-activity", scroll_to_activity),
         ];
+        let history_path = image_folder.join(format!("issues-history-small-{}.png", theme_mode.name()));
+        let history_steps = [open_small as PrepareStep, unfold_history];
+        render_window(
+            &history_path,
+            theme_mode,
+            made_up_issues(),
+            windows::issues::open,
+            &history_steps,
+        );
         for (name, prepare) in detail_images {
             let image_path = image_folder.join(format!("{name}-{}.png", theme_mode.name()));
             let steps = [open_details as PrepareStep, prepare];
@@ -239,6 +250,17 @@ fn open_details(window: &mut Window, cx: &mut App) {
     window.click("tab-details", cx);
 }
 
+fn open_small(window: &mut Window, cx: &mut App) {
+    window.resize(size(px(920.), px(560.)));
+    window.bounds_changed(cx);
+    window.click("issue-12", cx);
+}
+
+fn unfold_history(window: &mut Window, cx: &mut App) {
+    window.click("earlier-sessions", cx);
+    window.click("copy-summary", cx);
+}
+
 fn scroll_to_error(window: &mut Window, cx: &mut App) {
     window.click("section-overview", cx);
     window.click("exception-0-libraries-1", cx);
@@ -282,6 +304,11 @@ fn made_up_issues() -> Vec<IssueRecord> {
                 "error" | "fatal" => Some(Priority::High),
                 "warning" => Some(Priority::Low),
                 _ => None,
+            },
+            substatus: match short_id {
+                "WEB-BACKEND-3K" => Some(Substatus::Regressed),
+                "MOBILE-API-7Q" => Some(Substatus::Escalating),
+                _ => Some(Substatus::Ongoing),
             },
             event_count: Some(counts.0),
             user_count: Some(counts.1),
@@ -432,6 +459,7 @@ fn made_up_sentry_issues() -> Vec<Issue> {
                 first_seen: record.first_seen,
                 last_seen: record.last_seen,
                 sentry_status: Some(sentry_status),
+                substatus: record.substatus.filter(|_| sentry_status == SentryStatus::Unresolved),
                 assignee,
             }
         })
@@ -479,11 +507,26 @@ fn save_issues(data_dir: &Path, records: Vec<IssueRecord>) {
             )
         })
         .collect();
-    let state = AppState {
+    let mut state = AppState {
         baselined: true,
         issues,
         ..AppState::default()
     };
+    let day = 24 * 60 * 60;
+    for (issue_id, template, days_ago, opened_in) in [
+        ("12", "Verify it's real", 9, OpenClaudeIn::Terminal),
+        ("12", "Reproduce locally", 8, OpenClaudeIn::Terminal),
+        ("12", "Investigate and plan", 5, OpenClaudeIn::ClaudeDesktop),
+        ("12", "Fix it", 2, OpenClaudeIn::Terminal),
+        ("9", "Just open a session", 1, OpenClaudeIn::Terminal),
+    ] {
+        let session = StartedSession {
+            started_at: unix_now() - days_ago * day,
+            template: template.to_string(),
+            opened_in,
+        };
+        state.history.add(issue_id, session);
+    }
     state.save(data_dir).expect("save the made-up issues");
 }
 

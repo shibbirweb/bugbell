@@ -7,6 +7,8 @@ pub struct WatchStatus {
     pub has_checked: bool,
     pub pending_count: usize,
     pub last_error: Option<String>,
+    /// The time of day the quiet hours end, such as "09:00", while they last.
+    pub quiet_until: Option<String>,
 }
 
 impl WatchStatus {
@@ -26,6 +28,9 @@ impl WatchStatus {
         }
         if !self.has_checked {
             return "Checking Sentry...".to_string();
+        }
+        if let Some(quiet_until) = &self.quiet_until {
+            return format!("Quiet until {quiet_until}");
         }
         match self.pending_count {
             0 => "Watching, nothing new".to_string(),

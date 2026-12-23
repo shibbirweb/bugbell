@@ -7,7 +7,7 @@ use app::actions::describe_issue::clock_time;
 use app::actions::filter_issues::{AssigneeFilter, FilterField, IssueFilters, IssueListing, ListingScope};
 use app::actions::sort_issues::IssueSort;
 use app::config::settings::{ProjectMapping, Settings};
-use app::models::issue::{AssigneeKind, Priority, SentryStatus};
+use app::models::issue::{AssigneeKind, Priority, SentryStatus, Substatus};
 use app::services::sentry::{IssuePage, IssueSource, SentryClient};
 use app::support::errors::AppError;
 use jiff::tz::TimeZone;
@@ -598,6 +598,39 @@ fn priority_is_read_and_a_missing_or_unknown_one_is_left_out() {
             Some(Priority::Medium),
             Some(Priority::Low),
             None,
+            None,
+            None,
+            None,
+        ]
+    );
+}
+
+#[test]
+fn substatus_is_read_and_a_missing_or_unknown_one_is_left_out() {
+    let body = r#"[
+        {"id": "1", "substatus": "new"},
+        {"id": "2", "substatus": "ongoing"},
+        {"id": "3", "substatus": "escalating"},
+        {"id": "4", "substatus": "regressed"},
+        {"id": "5", "substatus": "archived_until_escalating"},
+        {"id": "6", "substatus": null},
+        {"id": "7"}
+    ]"#;
+    let server = MockSentry::start(vec![CannedResponse::json(200, &[], body)]);
+
+    let issues = SentryClient::new()
+        .fetch_assigned(&settings_for(&server.base_url(), "acme"), "test-token")
+        .expect("fetch succeeds");
+
+    server.finish();
+    let substatuses: Vec<Option<Substatus>> = issues.iter().map(|issue| issue.substatus).collect();
+    assert_eq!(
+        substatuses,
+        [
+            Some(Substatus::New),
+            Some(Substatus::Ongoing),
+            Some(Substatus::Escalating),
+            Some(Substatus::Regressed),
             None,
             None,
             None,

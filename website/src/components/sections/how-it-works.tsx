@@ -17,7 +17,7 @@ const steps = [
   },
   {
     title: "Notified",
-    text: "A quiet notification and a count in the menu bar. Nothing pops up over your work until you click.",
+    text: "A quiet notification says why the issue matters: new, came back or getting worse. A click opens it. No window opens by itself, and quiet hours keep it silent.",
     icon: Bell,
   },
   {

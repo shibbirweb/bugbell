@@ -8,6 +8,7 @@ use crate::ui::{UiContext, theme};
 mod badge;
 mod filter_panel;
 mod issue_details;
+mod issue_history;
 pub mod issues;
 pub mod settings;
 mod sidebar;

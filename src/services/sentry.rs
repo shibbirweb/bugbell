@@ -9,7 +9,7 @@ use crate::actions::filter_issues::{IssueListing, sentry_query};
 use crate::actions::quote_sentry_data::clean_line;
 use crate::config::settings::Settings;
 use crate::models::event::Event;
-use crate::models::issue::{Assignee, AssigneeKind, Issue, Priority, SentryStatus};
+use crate::models::issue::{Assignee, AssigneeKind, Issue, Priority, SentryStatus, Substatus};
 use crate::services::sentry_event::parse_event;
 use crate::support::errors::AppError;
 
@@ -349,6 +349,8 @@ struct SentryIssueJson {
     #[serde(deserialize_with = "lenient")]
     status: Option<SentryStatus>,
     #[serde(deserialize_with = "lenient")]
+    substatus: Option<Substatus>,
+    #[serde(deserialize_with = "lenient")]
     assigned_to: Option<SentryAssigneeJson>,
 }
 
@@ -442,6 +444,7 @@ impl SentryIssueJson {
             first_seen: self.first_seen,
             last_seen: self.last_seen,
             sentry_status: self.status,
+            substatus: self.substatus,
             assignee: self.assigned_to.and_then(SentryAssigneeJson::into_assignee),
         })
     }

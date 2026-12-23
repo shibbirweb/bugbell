@@ -136,6 +136,7 @@ pub fn preview_issue() -> Issue {
         first_seen: Some("2026-12-02T08:14:09Z".to_string()),
         last_seen: Some("2026-12-18T16:41:55Z".to_string()),
         sentry_status: Some(SentryStatus::Unresolved),
+        substatus: None,
         assignee: Some(Assignee {
             kind: AssigneeKind::User,
             id: "7".to_string(),

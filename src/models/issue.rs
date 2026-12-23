@@ -5,6 +5,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::models::history::History;
 use crate::support::action::Action;
 use crate::support::errors::AppError;
 use crate::support::json_file::{read_json_or_default, write_json_atomic};
@@ -26,6 +27,7 @@ pub struct Issue {
     pub first_seen: Option<String>,
     pub last_seen: Option<String>,
     pub sentry_status: Option<SentryStatus>,
+    pub substatus: Option<Substatus>,
     pub assignee: Option<Assignee>,
 }
 
@@ -46,6 +48,29 @@ impl SentryStatus {
             SentryStatus::Unresolved => "Unresolved",
             SentryStatus::Resolved => "Resolved",
             SentryStatus::Archived => "Archived",
+        }
+    }
+}
+
+/// What Sentry says about an unresolved issue beyond its status.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Substatus {
+    New,
+    Ongoing,
+    /// It happens more often than Sentry expected.
+    Escalating,
+    /// It was resolved and happened again.
+    Regressed,
+}
+
+impl Substatus {
+    /// Why the issue matters now, for the two that say so.
+    pub fn alert_label(self) -> Option<&'static str> {
+        match self {
+            Substatus::Regressed => Some("Came back"),
+            Substatus::Escalating => Some("Getting worse"),
+            Substatus::New | Substatus::Ongoing => None,
         }
     }
 }
@@ -148,6 +173,8 @@ pub struct IssueRecord {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sentry_status: Option<SentryStatus>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub substatus: Option<Substatus>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub assignee: Option<Assignee>,
 }
 
@@ -168,6 +195,7 @@ impl IssueRecord {
             first_seen: issue.first_seen.clone(),
             last_seen: issue.last_seen.clone(),
             sentry_status: issue.sentry_status,
+            substatus: issue.substatus,
             assignee: issue.assignee.clone(),
         }
     }
@@ -183,6 +211,7 @@ impl IssueRecord {
         self.first_seen = issue.first_seen.clone();
         self.last_seen = issue.last_seen.clone();
         self.sentry_status = issue.sentry_status;
+        self.substatus = issue.substatus;
         self.assignee = issue.assignee.clone();
     }
 }
@@ -196,6 +225,12 @@ pub struct AppState {
     /// Issues Claude was opened for that are not the user's own unresolved ones: ids only, never notified or counted.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub opened_elsewhere: BTreeSet<String>,
+    /// Issues that would have been notified in quiet hours. They wait for the end of them.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub held_issues: BTreeSet<String>,
+    /// Kept for every issue Claude was started for, the user's own or not.
+    #[serde(skip_serializing_if = "History::is_empty")]
+    pub history: History,
 }
 
 impl AppState {

@@ -59,7 +59,7 @@ to play it step by step.</p>
 1. Every few minutes Bugbell asks Sentry for the unresolved issues assigned to you.
 2. A new issue is saved locally as pending and announced once: one notification and a count in the menu bar. No window
    opens by itself, so nothing interrupts your work.
-3. When it suits you, choose **Review issues** from the menu bar, pick an issue and an action.
+3. When it suits you, click the notification or choose **Review issues** from the menu bar, then pick an action.
 4. Bugbell writes the prompt to a file and opens Claude Code in a new terminal window, in the repository folder you
    mapped to that Sentry project. Or, if you prefer, it opens a new Claude Code session in Claude Desktop.
 
@@ -106,6 +106,31 @@ the menu bar or the notifications.
 The refresh button above an issue asks Sentry for that one issue again, for example after a teammate changed it. It
 keeps a prompt you edited, notifies nothing and does not count as a check. **Open replay** opens the session replay of
 the issue's latest event in your browser, or says that it has none.
+
+**Copy summary** copies a few lines for a teammate: short id, title, project, priority, events and users, first and
+last seen, assignee and the link. It says how many users are affected, never who. Under the header Bugbell shows when
+Claude was last started for the issue, with which template and where, such as "Fix it, 2 days ago, terminal"; earlier
+starts are folded behind it. The last 20 per issue are kept for 180 days, also when the issue leaves your list and
+comes back.
+
+### Notifications
+
+A click on a notification opens the Issue window on its issue, or on **New** when it is about several. The notification
+says why it came:
+
+| It says | When |
+|---|---|
+| **1 new Sentry issue** | An issue was assigned to you, or a snoozed one is due |
+| **Came back** | Sentry calls the issue regressed: it was resolved and happened again |
+| **Getting worse** | Sentry calls the issue escalating: it happens more often than expected |
+
+A high priority is named too. An issue you know already is notified once for each such change and then counts as new
+again, also when you had opened it. Ignored issues never notify, and snoozed ones wait for their time. The same words
+mark the issue in the list and its header. To hear only about new and snoozed issues, switch off **Also notify when an
+issue comes back or gets worse** in Settings.
+
+In **quiet hours** Bugbell keeps checking and counting but shows no notification. When they end, one notification sums
+up what came in and is still new.
 
 ### Issue details
 
@@ -292,6 +317,8 @@ Escape closes without saving, and the reason a Save was refused shows in red nex
 | Token | Your personal token; shows "saved" once stored, with a button to remove it |
 | Poll minutes | How often to check Sentry (default 5) |
 | Snooze minutes | How long **Later** hides an issue (default 30) |
+| Also notify when an issue comes back or gets worse | On by default, see [Notifications](#notifications) |
+| Quiet hours | No notifications between two times of day, in your local time and also over midnight (off by default, 20:00 to 09:00 when you switch them on) |
 | Issues per load | How many issues the Issue window lists before **Show more**, 5 to 100 (default 10) |
 | Claude command | The command that starts Claude Code (default `claude`) |
 | Open Claude in | **Terminal** (default) or **Claude Desktop**: the main button in the Issue window. Claude Desktop shows the prompt for you to send and asks you to confirm the folder |
@@ -311,7 +338,7 @@ web-frontend = /path/to/web-frontend
 
 | Item | What it does |
 |---|---|
-| Status line | "Watching, 2 new", "Paused", "Set up in Settings" or the last error |
+| Status line | "Watching, 2 new", "Quiet until 09:00", "Paused", "Set up in Settings" or the last error |
 | Review issues | Says how many issues are new and opens the Issue window with them; the other views show all of yours, everyone's and the resolved ones |
 | Check now | Checks Sentry right away |
 | Pause or Resume | Pause stops all checks until you resume |
@@ -369,12 +396,14 @@ prompts), and on Windows to `%APPDATA%\shibbirweb\bugbell\config\` (settings and
 - Your own issues (titles, links, counts, times and your name as the assignee) are kept in `state.json`, and prompts in
   `prompts/`, on your machine only. When Refresh finds that one of your issues now belongs to someone else, that name is
   in `state.json` until the next check takes the issue off your list.
+- When Claude was started for an issue is kept in `state.json` too: the time, the template's name and the app, not the
+  prompt.
 - An issue's latest event is only held in memory while the Issue window is open. What a template asks for goes into the
   prompt: error messages, file names, source lines, tags, breadcrumb messages and the request's address. Local
   variables, the affected user, cookies, headers, the request body and query strings never do. An error message can still
   hold personal data that your app wrote into it.
 - Other people's names and issues are only held in memory while the Issue window is open. When you open Claude for one of
-  them, Bugbell saves its Sentry id and the prompt.
+  them, Bugbell saves its Sentry id, that start and the prompt.
 - The Details tab shows more than a prompt ever gets: local variables, the affected user, headers, cookies and the request
   body, as far as Sentry has them. All of it is held in memory for the issue on screen only. It is never written to a
   file, logged, put into a prompt or returned over MCP. What you copy yourself goes to the clipboard.

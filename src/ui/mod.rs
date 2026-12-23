@@ -1,15 +1,17 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gpui_kit::{App, Global, QuitMode, WindowingRequest};
 
+use crate::actions::describe_issue::clock_time;
 use crate::actions::watch_status::WatchStatus;
 use crate::config::paths::AppPaths;
 use crate::jobs::check_assignments::{PollCommand, start_polling};
 use crate::models::issue::Issue;
 use crate::services::login_item::LoginItem;
+use crate::services::notifier::NotificationTarget;
 use crate::services::sentry_details::DetailsSource;
 use crate::services::watcher::{Watcher, WatcherServices};
 use crate::support::errors::AppError;
@@ -32,6 +34,8 @@ pub struct UiContext {
     pub tray: Option<Tray>,
     pub watch_status: WatchStatus,
     pub windows: HashMap<WindowKind, WindowSlot>,
+    /// What the user clicked in a notification, until the Issue window shows it.
+    pub clicked_notification: Option<NotificationTarget>,
 }
 
 impl Global for UiContext {}
@@ -50,6 +54,7 @@ pub fn run(configured_app: crate::app::App) {
         services,
         details_source,
         login_item,
+        notification_clicks,
         startup_error,
     } = configured_app;
     let (event_sender, events) = async_channel::unbounded();
@@ -75,6 +80,7 @@ pub fn run(configured_app: crate::app::App) {
             ..WatchStatus::default()
         },
         windows: HashMap::new(),
+        clicked_notification: None,
     };
     // Headless means no Dock icon and no app menu; windows still open.
     gpui_kit::application()
@@ -84,7 +90,9 @@ pub fn run(configured_app: crate::app::App) {
         .run(move |cx| {
             install(context, cx);
             receive_events(events, cx);
+            receive_notification_clicks(notification_clicks, cx);
             start(cx);
+            watch_quiet_hours(cx);
         });
 }
 
@@ -120,6 +128,32 @@ fn receive_events(events: async_channel::Receiver<UiEvent>, cx: &mut App) {
     .detach();
 }
 
+fn receive_notification_clicks(clicks: async_channel::Receiver<NotificationTarget>, cx: &mut App) {
+    cx.spawn(async move |cx| {
+        while let Ok(target) = clicks.recv().await {
+            cx.update(|cx| windows::issues::open_from_notification(target, cx));
+        }
+    })
+    .detach();
+}
+
+/// Looks at the clock once a minute, because a timer until the end of the quiet hours stands still while the computer
+/// sleeps. The windows hear of it only when the quiet hours begin or end.
+fn watch_quiet_hours(cx: &mut App) {
+    cx.spawn::<_, ()>(async move |cx| {
+        loop {
+            cx.background_executor().timer(Duration::from_secs(60)).await;
+            cx.update(|cx| {
+                let now = unix_now();
+                if cx.global::<UiContext>().has_new_quiet_time(now) {
+                    cx.global_mut::<UiContext>().follow_quiet_hours(now);
+                }
+            });
+        }
+    })
+    .detach();
+}
+
 fn start(cx: &mut App) {
     match Tray::build() {
         Ok(tray) => cx.global_mut::<UiContext>().tray = Some(tray),
@@ -137,9 +171,31 @@ fn start(cx: &mut App) {
 
 impl UiContext {
     pub fn apply_poll(&mut self, fetch_result: Result<Vec<Issue>, AppError>) {
-        let outcome = self.watcher.apply_poll(fetch_result, unix_now());
+        let now = unix_now();
+        let outcome = self.watcher.apply_poll(fetch_result, now);
         self.watch_status.record_poll(outcome);
+        self.follow_quiet_hours(now);
+    }
+
+    pub fn has_new_quiet_time(&self, now: i64) -> bool {
+        self.quiet_time(now) != self.watch_status.quiet_until
+    }
+
+    /// Shows in the tray whether it is quiet, and notifies what was held once it no longer is. Paused, nothing is
+    /// notified; the check after Resume does it.
+    pub fn follow_quiet_hours(&mut self, now: i64) {
+        self.watch_status.quiet_until = self.quiet_time(now);
+        if !self.watch_status.is_paused
+            && let Err(error) = self.watcher.release_held_issues(now)
+        {
+            self.watch_status.last_error = Some(error.to_string());
+        }
         self.refresh_tray();
+    }
+
+    fn quiet_time(&self, now: i64) -> Option<String> {
+        let quiet_until = self.watcher.quiet_until(now)?;
+        Some(clock_time(quiet_until, self.watcher.time_zone()))
     }
 
     pub fn set_pending_count(&mut self, pending_count: usize) {

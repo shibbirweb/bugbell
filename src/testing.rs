@@ -14,7 +14,9 @@ use crate::config::paths::AppPaths;
 use crate::config::settings::Settings;
 use crate::jobs::check_assignments::PollCommand;
 use crate::models::event::Event;
-use crate::models::issue::{Assignee, AssigneeKind, Issue, IssueRecord, IssueStatus, Priority, SentryStatus};
+use crate::models::issue::{
+    Assignee, AssigneeKind, Issue, IssueRecord, IssueStatus, Priority, SentryStatus, Substatus,
+};
 use crate::services::claude_desktop::DesktopLauncher;
 use crate::services::keychain::SecretStore;
 use crate::services::login_item::LoginItem;
@@ -68,6 +70,7 @@ pub fn sample_issue(issue_id: &str) -> Issue {
         first_seen: Some("2026-01-01T00:00:00Z".to_string()),
         last_seen: Some("2026-01-02T00:00:00Z".to_string()),
         sentry_status: Some(SentryStatus::Unresolved),
+        substatus: Some(Substatus::Ongoing),
         assignee: Some(sample_person("Ada Example")),
     }
 }
@@ -109,6 +112,7 @@ pub fn sample_record(issue_id: &str, status: IssueStatus, first_seen_by_app: i64
         first_seen: None,
         last_seen: None,
         sentry_status: None,
+        substatus: None,
         assignee: None,
     }
 }
@@ -415,6 +419,7 @@ pub fn ui_context(
         tray: None,
         watch_status: WatchStatus::default(),
         windows: HashMap::new(),
+        clicked_notification: None,
     };
     (context, poll_receiver)
 }

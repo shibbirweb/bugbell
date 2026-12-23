@@ -2,10 +2,14 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use jiff::tz::TimeZone;
+
 use crate::actions::build_prompt::render_for_editing;
 use crate::actions::filter_issues::IssueListing;
+use crate::actions::hold_notifications::hold_or_release;
 use crate::actions::list_sentry_issues::{ListedIssue, sentry_issue};
 use crate::actions::load_issue_details::{DetailAnswer, DetailQuery};
+use crate::actions::quiet_hours::quiet_until;
 use crate::actions::reconcile_assignments::reconcile;
 use crate::actions::take_issue_action::{
     IssueActionPlan, find_repo_path, plan_issue_action, plan_launch, preview_prompt,
@@ -13,6 +17,7 @@ use crate::actions::take_issue_action::{
 use crate::config::settings::{OpenClaudeIn, Settings};
 use crate::config::templates::{PromptTemplate, Templates};
 use crate::models::event::Event;
+use crate::models::history::StartedSession;
 use crate::models::issue::{AppState, Issue, IssueRecord};
 use crate::services::claude_desktop::DesktopLauncher;
 use crate::services::keychain::SecretStore;
@@ -50,6 +55,9 @@ pub struct Watcher {
     templates: Templates,
     services: WatcherServices,
     latest_issues: HashMap<String, Issue>,
+    has_quiet_hours: bool,
+    /// The system's own when there is none, asked every time because the user may travel.
+    fixed_time_zone: Option<TimeZone>,
 }
 
 impl Watcher {
@@ -60,6 +68,25 @@ impl Watcher {
             templates: Templates::default(),
             services,
             latest_issues: HashMap::new(),
+            has_quiet_hours: true,
+            fixed_time_zone: None,
+        }
+    }
+
+    /// For the MCP mode: a check that Claude was asked for is answered at once, and leaves the issues the tray app holds
+    /// for the end of the quiet hours to the tray app.
+    pub fn without_quiet_hours(self) -> Watcher {
+        Watcher {
+            has_quiet_hours: false,
+            ..self
+        }
+    }
+
+    /// Quiet hours in this time zone instead of the system's.
+    pub fn in_time_zone(self, time_zone: TimeZone) -> Watcher {
+        Watcher {
+            fixed_time_zone: Some(time_zone),
+            ..self
         }
     }
 
@@ -89,8 +116,30 @@ impl Watcher {
         )
     }
 
-    /// Merges a poll result into the state, saves it and notifies the new issues. A failed fetch changes nothing
-    /// and notifies nothing; it only comes back as `last_error`.
+    /// When the quiet hours end, in unix seconds; `None` when it is not quiet.
+    pub fn quiet_until(&self, now: i64) -> Option<i64> {
+        if !self.has_quiet_hours {
+            return None;
+        }
+        quiet_until(&self.settings.quiet_hours, now, &self.time_zone())
+    }
+
+    pub fn time_zone(&self) -> TimeZone {
+        self.fixed_time_zone.clone().unwrap_or_else(TimeZone::system)
+    }
+
+    /// Notifies once about the issues held in quiet hours that are still new. During them, and without such issues, it
+    /// does nothing.
+    pub fn release_held_issues(&self, now: i64) -> Result<(), AppError> {
+        if self.quiet_until(now).is_some() || AppState::load(&self.data_dir)?.held_issues.is_empty() {
+            return Ok(());
+        }
+        let to_notify = AppState::with_state(&self.data_dir, |state| Ok(hold_or_release(state, Vec::new(), false)))?;
+        self.notify(&to_notify)
+    }
+
+    /// Merges a poll result into the state, saves it and notifies what `reconcile` found, or holds it in quiet hours.
+    /// A failed fetch changes nothing and notifies nothing; it only comes back as `last_error`.
     pub fn apply_poll(&mut self, fetch_result: Result<Vec<Issue>, AppError>, now: i64) -> PollOutcome {
         let state = match AppState::load(&self.data_dir) {
             Ok(state) => state,
@@ -113,10 +162,17 @@ impl Watcher {
 
         let mut pending_count = state.pending_issues().len();
         let saved = AppState::with_state(&self.data_dir, |state| {
-            let outcome = reconcile(std::mem::take(state), &fetched, now);
+            let outcome = reconcile(std::mem::take(state), &fetched, self.settings.notify_changes, now);
             *state = outcome.state;
             pending_count = state.pending_issues().len();
-            Ok(outcome.to_notify)
+            if !self.has_quiet_hours {
+                return Ok(outcome.to_notify);
+            }
+            Ok(hold_or_release(
+                state,
+                outcome.to_notify,
+                self.quiet_until(now).is_some(),
+            ))
         });
         let to_notify = match saved {
             Ok(to_notify) => to_notify,
@@ -129,15 +185,9 @@ impl Watcher {
         };
         self.latest_issues = fetched.into_iter().map(|issue| (issue.id.clone(), issue)).collect();
 
-        let mut last_error = None;
-        if !to_notify.is_empty()
-            && let Err(error) = self.services.notifier.notify_new(&to_notify)
-        {
-            last_error = Some(error.to_string());
-        }
         PollOutcome {
             pending_count,
-            last_error,
+            last_error: self.notify(&to_notify).err().map(|error| error.to_string()),
         }
     }
 
@@ -218,6 +268,7 @@ impl Watcher {
         AppState::with_state(&self.data_dir, |state| {
             let (repo_path, prompt) = plan_launch(&self.settings, issue, template, edited_prompt, note)?;
             self.open_claude(&repo_path, &issue.short_id, &prompt, open_claude_in, now)?;
+            remember_start(state, &issue.id, template, open_claude_in, now);
             if state.issues.contains_key(&issue.id) {
                 return state.mark(&issue.id, Action::OpenSession, now, self.settings.snooze_minutes);
             }
@@ -303,6 +354,11 @@ impl Watcher {
             .collect())
     }
 
+    /// When Claude was started for an issue, newest first.
+    pub fn started_sessions(&self, issue_id: &str) -> Result<Vec<StartedSession>, AppError> {
+        Ok(AppState::load(&self.data_dir)?.history.of(issue_id))
+    }
+
     /// Issues read from Sentry for the Everyone and Resolved views, with what Bugbell knows about each.
     pub fn sentry_issues(&self, issues: &[Issue]) -> Result<Vec<ListedIssue>, AppError> {
         let state = AppState::load(&self.data_dir)?;
@@ -335,9 +391,19 @@ impl Watcher {
             if let IssueActionPlan::Launch { repo_path, prompt } = plan {
                 let short_id = &state.issues[issue_id].short_id;
                 self.open_claude(&repo_path, short_id, &prompt, open_claude_in, now)?;
+                if let Some(template) = template {
+                    remember_start(state, issue_id, template, open_claude_in, now);
+                }
             }
             state.mark(issue_id, mark_as, now, self.settings.snooze_minutes)
         })
+    }
+
+    fn notify(&self, to_notify: &[Issue]) -> Result<(), AppError> {
+        if to_notify.is_empty() {
+            return Ok(());
+        }
+        self.services.notifier.notify_new(to_notify)
     }
 
     fn open_claude(
@@ -358,6 +424,15 @@ impl Watcher {
             OpenClaudeIn::ClaudeDesktop => self.services.desktop_launcher.open(repo_path, prompt),
         }
     }
+}
+
+fn remember_start(state: &mut AppState, issue_id: &str, template: &PromptTemplate, opened_in: OpenClaudeIn, now: i64) {
+    let session = StartedSession {
+        started_at: now,
+        template: template.name.clone(),
+        opened_in,
+    };
+    state.history.add(issue_id, session);
 }
 
 /// Reads the token and fetches the assigned issues. With no org slug or no saved token there is nothing to ask

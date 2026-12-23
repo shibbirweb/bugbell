@@ -28,11 +28,14 @@ use crate::actions::page_issue_list::{IssuePage, issue_page, next_shown_limit, s
 use crate::actions::quote_sentry_data::clean_line;
 use crate::actions::remember_views::IssueViews;
 use crate::actions::sort_issues::{IssueSort, sort_issues};
+use crate::actions::summarize_issue::summarize_issue;
 use crate::actions::take_issue_action::find_repo_path;
 use crate::config::settings::{OpenClaudeIn, Settings};
 use crate::config::templates::{PromptTemplate, Templates};
 use crate::models::event::Event;
-use crate::models::issue::{Issue, IssueRecord, IssueStatus, Priority, SentryStatus};
+use crate::models::history::StartedSession;
+use crate::models::issue::{Issue, IssueRecord, IssueStatus, Priority, SentryStatus, Substatus};
+use crate::services::notifier::NotificationTarget;
 use crate::services::sentry::IssuePage as SentryPage;
 use crate::services::watcher::{fetch_issue, fetch_issue_page, fetch_latest_event, fetch_own_matches};
 use crate::support::action::Action;
@@ -41,6 +44,7 @@ use crate::ui::theme::{SPACE_L, SPACE_M, SPACE_S, SPACE_XL};
 use crate::ui::windows::badge::{accent_badge, badge};
 use crate::ui::windows::filter_panel::{FilterChoice, FilterPanel, FilterPanelEvent};
 use crate::ui::windows::issue_details::{IssueDetailsPane, event_stepper};
+use crate::ui::windows::issue_history::render_history;
 use crate::ui::windows::sidebar::{SelectNext, SelectPrevious, SidebarList, list_row, sidebar};
 use crate::ui::windows::status::{Status, Tone};
 use crate::ui::windows::text_editor::text_editor;
@@ -87,6 +91,9 @@ pub struct IssueWindow {
     filter_button_focus: FocusHandle,
     listed_issues: Vec<ListedIssue>,
     shown_issue: Option<ListedIssue>,
+    /// When Claude was started for the shown issue, newest first.
+    started_sessions: Vec<StartedSession>,
+    is_history_open: bool,
     templates: Templates,
     template_choice: Entity<SelectState<Vec<TemplateChoice>>>,
     prompt_text: Entity<TextareaState>,
@@ -141,6 +148,12 @@ pub fn open(cx: &mut App) {
         cx,
         |window, cx| cx.new(|cx| IssueWindow::new(window, cx)),
     );
+}
+
+/// Opens the window on what the notification was about.
+pub fn open_from_notification(target: NotificationTarget, cx: &mut App) {
+    cx.global_mut::<UiContext>().clicked_notification = Some(target);
+    open(cx);
 }
 
 impl IssueWindow {
@@ -208,6 +221,8 @@ impl IssueWindow {
             filter_button_focus: cx.focus_handle().tab_stop(true),
             listed_issues: Vec::new(),
             shown_issue: None,
+            started_sessions: Vec::new(),
+            is_history_open: false,
             templates,
             template_choice,
             prompt_text,
@@ -228,7 +243,61 @@ impl IssueWindow {
         issue_window.request_first_page(window, cx);
         issue_window.reload(None, window, cx);
         issue_window.issue_list.focus(window, cx);
+        issue_window.follow_notification(window, cx);
         issue_window
+    }
+
+    /// Shows what the user clicked in a notification: its issue, or the New view for several issues and for an issue that
+    /// is gone. An issue that is already on screen stays as it is, with the prompt the user may have edited.
+    fn follow_notification(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if cx.global::<UiContext>().clicked_notification.is_none() {
+            return;
+        }
+        let target = cx.global_mut::<UiContext>().clicked_notification.take();
+        let Some(NotificationTarget::Issue(issue_id)) = target else {
+            self.switch_view(IssueView::New, window, cx);
+            return;
+        };
+        let watcher = &cx.global::<UiContext>().watcher;
+        let own_issues = watcher.assigned_issues().unwrap_or_default();
+        let status = own_issues
+            .iter()
+            .find(|(own_issue_id, _)| *own_issue_id == issue_id)
+            .map(|(_, record)| record.status);
+        let Some(status) = status else {
+            self.switch_view(IssueView::New, window, cx);
+            self.status = Some(Status::new(
+                Tone::Neutral,
+                "The issue from the notification is no longer on your list. It may be resolved or assigned to someone else.",
+            ));
+            cx.notify();
+            return;
+        };
+        if self.is_shown(&issue_id) && self.position_of(&issue_id).is_some() {
+            return;
+        }
+        let view = if status == IssueStatus::Pending {
+            IssueView::New
+        } else {
+            IssueView::Mine
+        };
+        self.switch_view(view, window, cx);
+        self.list_up_to(&issue_id, cx);
+        if self.position_of(&issue_id).is_none() {
+            self.clear_filters(window, cx);
+            self.list_up_to(&issue_id, cx);
+        }
+        self.select_issue(&issue_id, window, cx);
+    }
+
+    /// Lists as many issues as it takes to have this one in the list.
+    fn list_up_to(&mut self, issue_id: &str, cx: &App) {
+        let shown_limit = self.shown_limit;
+        self.shown_limit = usize::MAX;
+        self.list_issues(cx);
+        let needed_limit = self.position_of(issue_id).map_or(0, |position| position + 1);
+        self.shown_limit = shown_limit.max(needed_limit);
+        self.list_issues(cx);
     }
 
     /// Lists the issues of the current view again and shows `keep_issue_id` when it is still listed, otherwise the
@@ -288,6 +357,8 @@ impl IssueWindow {
 
     fn show_issue(&mut self, issue: Option<ListedIssue>, window: &mut Window, cx: &mut Context<Self>) {
         self.shown_issue = issue;
+        self.is_history_open = false;
+        self.load_history(cx);
         self.is_replay_wanted = false;
         self.note_text.update(cx, |note, cx| note.set_value("", window, cx));
         self.refresh_prompt(window, cx);
@@ -297,6 +368,15 @@ impl IssueWindow {
             self.issue_list.focus(window, cx);
         }
         cx.notify();
+    }
+
+    fn load_history(&mut self, cx: &App) {
+        let watcher = &cx.global::<UiContext>().watcher;
+        self.started_sessions = self
+            .shown_issue
+            .as_ref()
+            .and_then(|shown_issue| watcher.started_sessions(&shown_issue.issue_id).ok())
+            .unwrap_or_default();
     }
 
     fn switch_tab(&mut self, tab: IssueTab, window: &mut Window, cx: &mut Context<Self>) {
@@ -582,6 +662,8 @@ impl IssueWindow {
         }
         self.follow_list(window, cx);
         self.follow_templates(window, cx);
+        self.load_history(cx);
+        self.follow_notification(window, cx);
         cx.notify();
     }
 
@@ -1078,6 +1160,19 @@ impl IssueWindow {
         cx.notify();
     }
 
+    fn copy_summary(&mut self, cx: &mut Context<Self>) {
+        if let Some(shown_issue) = &self.shown_issue {
+            cx.write_to_clipboard(ClipboardItem::new_string(summarize_issue(shown_issue)));
+            self.status = Some(Status::new(Tone::Success, "Summary copied."));
+            cx.notify();
+        }
+    }
+
+    fn toggle_history(&mut self, cx: &mut Context<Self>) {
+        self.is_history_open = !self.is_history_open;
+        cx.notify();
+    }
+
     fn open_in_sentry(&mut self, cx: &mut Context<Self>) {
         if let Some(shown_issue) = &self.shown_issue {
             let issue_link = shown_issue.record.permalink.clone();
@@ -1318,6 +1413,10 @@ impl IssueWindow {
                         let mark_id = SharedString::from(format!("priority-{}", issue.issue_id));
                         render_priority_mark(mark_id, priority, cx)
                     }))
+                    .children(record.substatus.and_then(|substatus| {
+                        let mark_id = SharedString::from(format!("substatus-{}", issue.issue_id));
+                        render_substatus_mark(mark_id, &record.short_id, substatus, cx)
+                    }))
                     .child(div().flex_1())
                     .children(status.map(|status| status_badge(status, cx))),
             )
@@ -1468,6 +1567,11 @@ impl IssueWindow {
                             .child(record.short_id.clone()),
                     )
                     .children(issue.sentry_status().map(|status| sentry_status_badge(status, cx)))
+                    .children(
+                        record.substatus.and_then(|substatus| {
+                            render_substatus_mark("substatus".into(), "This issue", substatus, cx)
+                        }),
+                    )
                     .children(issue.status.map(|status| status_badge(status, cx)))
                     .child(div().flex_1())
                     .children(self.render_refreshed_at(issue, cx))
@@ -1541,7 +1645,28 @@ impl IssueWindow {
                             .on_click(cx.listener(|this, _, window, cx| this.open_replay(window, cx))),
                     ),
             )
-            .child(render_assignee_and_times(issue, cx))
+            .child(
+                h_flex()
+                    .gap(SPACE_S)
+                    .child(div().flex_1().min_w_0().child(render_assignee_and_times(issue, cx)))
+                    .child(
+                        Button::new("copy-summary")
+                            .ghost()
+                            .small()
+                            .label("Copy summary")
+                            .tooltip("A short text about this issue for a teammate")
+                            .mr(px(-8.))
+                            .icon(Icon::new(IconName::Copy))
+                            .on_click(cx.listener(|this, _, _, cx| this.copy_summary(cx))),
+                    ),
+            )
+            .children(render_history(
+                &self.started_sessions,
+                self.is_history_open,
+                unix_now(),
+                cx.listener(|this, _, _, cx| this.toggle_history(cx)),
+                cx,
+            ))
     }
 
     /// The time of day of the last refresh, beside its button.
@@ -1885,6 +2010,30 @@ fn sentry_status_badge(status: SentryStatus, cx: &App) -> AnyElement {
         .flex_shrink_0()
         .child(badge(text, color))
         .into_any_element()
+}
+
+/// Says that the issue came back or is getting worse. Nothing for the other substatuses.
+fn render_substatus_mark(
+    mark_id: SharedString,
+    issue_name: &str,
+    substatus: Substatus,
+    cx: &App,
+) -> Option<impl IntoElement + use<>> {
+    let label = substatus.alert_label()?;
+    let color = match substatus {
+        Substatus::Escalating => cx.theme().danger,
+        _ => cx.theme().warning,
+    };
+    let verb = if substatus == Substatus::Escalating { "is " } else { "" };
+    Some(
+        div()
+            .id(mark_id)
+            .test_support()
+            .role(Role::Label)
+            .aria_label(format!("{issue_name} {verb}{}", label.to_lowercase()))
+            .flex_shrink_0()
+            .child(badge(label, color)),
+    )
 }
 
 /// An arrow up, a dash or an arrow down, so the priority can be told without its colour.

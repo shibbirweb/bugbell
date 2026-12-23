@@ -26,12 +26,16 @@ pub fn events_text(record: &IssueRecord) -> String {
 
 /// How long ago a time Sentry sent was, such as "3 hours ago". `None` when it is missing or cannot be read.
 pub fn time_ago(sentry_time: Option<&str>, now: i64) -> Option<String> {
-    let seconds = now - read_time(sentry_time)?.as_second();
+    Some(elapsed_text(now - read_time(sentry_time)?.as_second()))
+}
+
+/// A time span up to now, such as "3 hours ago".
+pub fn elapsed_text(seconds: i64) -> String {
     let minutes = seconds / 60;
     let hours = minutes / 60;
     let days = hours / 24;
     let (count, unit) = if minutes < 1 {
-        return Some("just now".to_string());
+        return "just now".to_string();
     } else if hours < 1 {
         (minutes, "minute")
     } else if days < 1 {
@@ -44,7 +48,7 @@ pub fn time_ago(sentry_time: Option<&str>, now: i64) -> Option<String> {
         (days / 365, "year")
     };
     let plural = if count == 1 { "" } else { "s" };
-    Some(format!("{count} {unit}{plural} ago"))
+    format!("{count} {unit}{plural} ago")
 }
 
 /// A time Sentry sent as the full date and time in `time_zone`, such as "2 Jan 2026, 17:30".

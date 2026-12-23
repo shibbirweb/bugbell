@@ -4,10 +4,12 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 use app::actions::build_prompt::preview_event;
-use app::config::settings::{ProjectMapping, Settings};
+use app::config::quiet_hours::{QuietHours, TimeOfDay};
+use app::config::settings::{OpenClaudeIn, ProjectMapping, Settings};
 use app::config::templates::Templates;
 use app::console::mcp::{BugbellServer, IssueFilter, McpTools, StatusChange, serve};
-use app::models::issue::{AppState, Issue, IssueStatus};
+use app::models::history::StartedSession;
+use app::models::issue::{AppState, Issue, IssueStatus, Substatus};
 use app::support::errors::AppError;
 use app::testing::{FakeIssueSource, FakeSecretStore, TempDir, sample_issue, sample_record};
 use serde_json::Value;
@@ -603,4 +605,60 @@ fn find_response(messages: &[Value], request_id: u64) -> &Value {
         .iter()
         .find(|message| message["id"].as_u64() == Some(request_id))
         .unwrap_or_else(|| panic!("no response to request {request_id}"))
+}
+
+#[test]
+fn the_history_and_the_held_issues_stay_when_the_mcp_process_writes() {
+    let setup = Setup::new("mcp-keeps-history");
+    setup.save_state(&[("1", IssueStatus::Pending, 100)]);
+    let session = StartedSession {
+        started_at: 1_766_000_000,
+        template: "Fix it".to_string(),
+        opened_in: OpenClaudeIn::Terminal,
+    };
+    AppState::with_state(&setup.data_dir(), |state| {
+        state.history.add("1", session.clone());
+        state.history.add("50", session.clone());
+        state.held_issues.insert("1".to_string());
+        Ok(())
+    })
+    .unwrap();
+    let tools = setup.tools_fetching(vec![sample_issue("1")], None);
+
+    tools.check_now(1_766_000_100).unwrap();
+    tools.set_status("1", StatusChange::Handled, 1_766_000_200).unwrap();
+
+    let state = setup.state();
+    assert_eq!(state.history.of("1"), [session.clone()]);
+    assert_eq!(state.history.of("50"), [session]);
+    assert!(state.held_issues.contains("1"));
+}
+
+#[test]
+fn check_now_answers_in_quiet_hours_and_names_an_issue_that_came_back() {
+    let setup = Setup::new("mcp-quiet-hours");
+    let mut settings = Settings::load(&setup.config_dir()).unwrap();
+    // Quiet but for one minute a day, so it is quiet in every time zone the tests run in.
+    settings.quiet_hours = QuietHours {
+        is_on: true,
+        from: TimeOfDay::parse("00:01").unwrap(),
+        to: TimeOfDay::parse("00:00").unwrap(),
+    };
+    settings.save(&setup.config_dir()).unwrap();
+    let noon = 1_766_059_230;
+    setup
+        .tools_fetching(vec![sample_issue("1")], None)
+        .check_now(noon)
+        .unwrap();
+    let returned_issue = Issue {
+        substatus: Some(Substatus::Regressed),
+        ..sample_issue("1")
+    };
+    let tools = setup.tools_fetching(vec![returned_issue, sample_issue("2")], None);
+
+    let new_issues = tools.check_now(noon + 60).unwrap();
+
+    let new_ids: Vec<&str> = new_issues.iter().map(|issue| issue.issue_id.as_str()).collect();
+    assert_eq!(new_ids, ["1", "2"]);
+    assert!(setup.state().held_issues.is_empty());
 }

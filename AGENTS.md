@@ -39,10 +39,10 @@ The folders follow the Laravel Rust starter's layout and style (without using th
 | `src/main.rs` | dispatch only: no argument runs the tray app, `mcp` runs `console/mcp.rs` |
 | `src/app.rs` | `configure()`: builds the services and the Watcher and wires them (composition root) |
 | `src/lib.rs` | declares the modules |
-| `src/config/` | `settings.rs` (Settings, ProjectMapping, load and save, mapping parser), `templates.rs` (prompt templates), `paths.rs` (app folders) |
-| `src/models/` | `issue.rs`: Issue, IssueStatus, IssueRecord, AppState and the state file load and save. `event.rs`: an issue's latest event, in memory only. `event_details.rs`, `issue_details.rs`: everything the Details tab shows, which must never reach a prompt, a file or the MCP server |
+| `src/config/` | `settings.rs` (Settings, ProjectMapping, load and save, mapping parser), `quiet_hours.rs` (QuietHours, TimeOfDay), `templates.rs` (prompt templates), `paths.rs` (app folders) |
+| `src/models/` | `issue.rs`: Issue, IssueStatus, IssueRecord, AppState and the state file load and save. `event.rs`: an issue's latest event, in memory only. `event_details.rs`, `issue_details.rs`: everything the Details tab shows, which must never reach a prompt, a file or the MCP server. `history.rs`: when Claude was started for an issue |
 | `src/actions/` | domain operations, pure where possible (`reconcile_assignments.rs`, `build_prompt.rs`, ...) |
-| `src/services/` | `sentry.rs`, `sentry_event.rs` (reads the event JSON), `sentry_details.rs` and `sentry_details_json.rs` (the Details tab only), `keychain.rs`, `notifier.rs`, `terminal.rs`, `claude_desktop.rs`, `login_item.rs`, `opener.rs` (each with its trait when tests need a fake), `watcher.rs` |
+| `src/services/` | `sentry.rs`, `sentry_event.rs` (reads the event JSON), `sentry_details.rs` and `sentry_details_json.rs` (the Details tab only), `keychain.rs`, `notifier.rs` and `mac_notification.rs` (notifications and the clicks on them), `terminal.rs`, `claude_desktop.rs`, `login_item.rs`, `opener.rs` (each with its trait when tests need a fake), `watcher.rs` |
 | `src/jobs/` | `check_assignments.rs`: the poll thread |
 | `src/console/` | `mcp.rs`: the stdio MCP server command |
 | `src/ui/` | GPUI code only: `mod.rs` (event loop, `UiContext`), `tray.rs`, `theme.rs`, `windows/` (one file per window, and the parts they share) |

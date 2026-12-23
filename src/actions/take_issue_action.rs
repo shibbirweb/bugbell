@@ -98,9 +98,14 @@ fn find_record<'state>(state: &'state AppState, issue_id: &str) -> Result<&'stat
 
 /// The issue as last fetched, or, before the first fetch of this run, what the state file remembers.
 fn issue_for_prompt(issue_id: &str, record: &IssueRecord, latest_issue: Option<&Issue>) -> Issue {
-    if let Some(issue) = latest_issue {
-        return issue.clone();
+    match latest_issue {
+        Some(issue) => issue.clone(),
+        None => saved_issue(issue_id, record),
     }
+}
+
+/// An issue made from what the state file remembers of it.
+pub fn saved_issue(issue_id: &str, record: &IssueRecord) -> Issue {
     Issue {
         id: issue_id.to_string(),
         short_id: record.short_id.clone(),
@@ -109,6 +114,7 @@ fn issue_for_prompt(issue_id: &str, record: &IssueRecord, latest_issue: Option<&
         permalink: record.permalink.clone(),
         priority: record.priority,
         sentry_status: record.sentry_status,
+        substatus: record.substatus,
         assignee: record.assignee.clone(),
         ..Issue::default()
     }

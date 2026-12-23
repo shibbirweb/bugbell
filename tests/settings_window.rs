@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use app::actions::remember_views::{IssueViews, ViewChoices};
 use app::actions::sort_issues::IssueSort;
+use app::config::quiet_hours::{QuietHours, TimeOfDay};
 use app::config::settings::{OpenClaudeIn, ProjectMapping, Settings};
 use app::jobs::check_assignments::PollCommand;
 use app::support::errors::AppError;
@@ -78,6 +79,14 @@ impl SettingsTest {
     }
 }
 
+fn quiet_hours(from: &str, to: &str) -> QuietHours {
+    QuietHours {
+        is_on: true,
+        from: TimeOfDay::parse(from).unwrap(),
+        to: TimeOfDay::parse(to).unwrap(),
+    }
+}
+
 fn click_label(label: &str, window: &mut Window, cx: &mut App) {
     let position = window.find_by_label(label).bounds().center();
     window.pointer_down(position, MouseButton::Left, cx);
@@ -103,6 +112,11 @@ fn save_writes_every_field_and_closes_the_window(cx: &mut TestAppContext) {
         replace_text("Later snoozes for", "45", window, cx);
         replace_text("Issues per load", "20", window, cx);
         replace_text("Claude command", "claude-test", window, cx);
+        window.click("notify-changes", cx);
+        window.click("quiet-hours", cx);
+    });
+    test.act(cx, |window, cx| {
+        replace_text("Quiet hours from", "22:30", window, cx);
         window.click("start-at-login", cx);
         click_label("Projects", window, cx);
         cx.write_to_clipboard(ClipboardItem::new_string(mapping_line.clone()));
@@ -119,6 +133,8 @@ fn save_writes_every_field_and_closes_the_window(cx: &mut TestAppContext) {
         org_slug: "acme".to_string(),
         poll_minutes: 7,
         snooze_minutes: 45,
+        notify_changes: false,
+        quiet_hours: quiet_hours("22:30", "09:00"),
         claude_command: "claude-test".to_string(),
         open_claude_in: OpenClaudeIn::ClaudeDesktop,
         start_at_login: true,
@@ -127,6 +143,7 @@ fn save_writes_every_field_and_closes_the_window(cx: &mut TestAppContext) {
             sentry_project: "web-backend".to_string(),
             repo_path: repo_folder.path().to_path_buf(),
         }],
+        issue_views: IssueViews::default(),
     };
     assert_eq!(test.saved_settings(), expected_settings);
     assert_eq!(test.token().as_deref(), Some("new-test-token"));
@@ -145,6 +162,8 @@ fn the_window_shows_the_saved_settings_and_saves_them_unchanged(cx: &mut TestApp
         org_slug: "acme".to_string(),
         poll_minutes: 12,
         snooze_minutes: 90,
+        notify_changes: false,
+        quiet_hours: quiet_hours("21:15", "06:45"),
         claude_command: "claude-test".to_string(),
         open_claude_in: OpenClaudeIn::ClaudeDesktop,
         start_at_login: true,
@@ -469,4 +488,30 @@ fn click_step_button(label: &str, field_position: usize, window: &mut Window, cx
     let position = window.find_all_by_label(label)[field_position].bounds().center();
     window.pointer_down(position, MouseButton::Left, cx);
     window.pointer_up(position, MouseButton::Left, cx);
+}
+
+#[gpui_kit::test]
+fn the_quiet_times_show_only_while_quiet_hours_are_on(cx: &mut TestAppContext) {
+    let test = SettingsTest::open(Settings::default(), FakeIssueSource::default(), cx);
+    test.act(cx, |window, cx| {
+        assert!(window.try_find("quiet-from").is_none());
+        window.click("quiet-hours", cx);
+    });
+    test.act(cx, |window, cx| {
+        assert_eq!(window.find("quiet-from").value(), Some("20:00"));
+        assert_eq!(window.find("quiet-to").value(), Some("09:00"));
+        replace_text("Quiet hours to", "20:00", window, cx);
+        window.press("enter", cx);
+    });
+    test.act(cx, |window, cx| {
+        let reason = window.find("save-status").label().unwrap_or_default().to_string();
+        assert!(reason.contains("Quiet hours"), "{reason}");
+        window.click("quiet-hours", cx);
+    });
+    test.act(cx, |window, cx| {
+        assert!(window.try_find("quiet-from").is_none());
+        window.click("save", cx);
+    });
+    assert!(!test.is_open(cx));
+    assert!(!test.saved_settings().quiet_hours.is_on);
 }
