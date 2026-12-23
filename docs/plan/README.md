@@ -248,9 +248,9 @@ Parallel runs (D21, D27): parts 3 and 4 may run at the same time after part 2, a
 - [x] Part 7g GPUI shell and Settings window (2026-12-23, merged into `main` with 7h; the rest of the hands-on check is in part 9, D52)
 - [x] Part 7h GPUI Issue and Templates windows (2026-12-23, merged into `main`; the user's approval of the look is in part 9, D52)
 - [x] Part 7i assignee, resolved issues, project and assignee filters, clearer badges (2026-12-23, on branch `part-9`, not merged; hands-on checks in part 9)
-- [ ] Part 7j stack trace and event variables
-- [ ] Part 7k full issue details in the Issue window
-- [ ] Part 7l filters for every issue field
+- [x] Part 7j stack trace and event variables (2026-12-24, on branch `part-9`, not merged; tests green at `3a8dfe9` (408), both Mac builds last green at `4d6e010`, checked again in the final run of all parts; hands-on checks in part 9)
+- [x] Part 7k full issue details in the Issue window (2026-12-24, on branch `part-9`, not merged; tests green at `3a8dfe9` (408), the Mac builds are checked in the final run of all parts; hands-on checks in part 9)
+- [ ] Part 7l filters for every issue field (2026-12-24: code, tests and docs written, not compiled yet; CI pending, in the one run with part 7m)
 - [ ] Part 7m smarter notifications, history and sharing
 - [x] Part 8 release workflow (2026-12-18, merged into `main`)
 - [x] Part 8b README, license and diagram (2026-12-18, merged into `main`)
@@ -326,6 +326,7 @@ Parallel runs (D21, D27): parts 3 and 4 may run at the same time after part 2, a
 - D65 (2026-12-23): for parts 7i to 7m the user gave the advisor a standing yes to commit and push to the branch `part-9` ("Yes, all parts"), after a review and a scan for private names. A part session whose permission check refuses a commit or push leaves its work uncommitted, says so with the commit message it wants, and stops; it does not look for another way. The yes does not cover `main` (the merge waits for the full test), releases or other repositories.
 - D66 (2026-12-23): part 7k starts while part 7j is still in CI, in its own worktree `worktrees/part-7k` on the local branch `part-7k`, cut from `part-9` at `35da20f`. It takes in the newer commits of `part-9` before it hands over, and the advisor pushes its work to `part-9` only; the branch `part-7k` itself is never pushed. Parts 7l and 7m are open and wait: 7l begins when 7k is on `part-9`, 7m when 7l is. Reason: the user asked to start the remaining parts; 7k is mostly new files, while 7l and 7m change the same window code.
 - D67 (2026-12-24): part 7m starts beside part 7l instead of after it, in its own worktree `worktrees/part-7m` on the local branch `part-7m`, cut from `part-9` at `1ae0341` and handled like `part-7k` in D66. CI builds the arm64 app on `macos-26-intel` too, with a check of the app's processor. Reason: the user asked why things wait and to continue until finished; most of the waiting was for arm64 runners. Changes D53 for CI only: the Release workflow still uses `macos-latest` for arm64 until the user decides, once CI has built the app this way and the full test has shown that it runs.
+- D68 (2026-12-24): all feature code is finished and joined first, then CI checks it once for all parts; parts no longer wait for a CI run of their own. Reason: the user's words, "keep develop the app. in last we will check the ci, as we are getting shortage of mac in CI".
 
 ## Handoff
 
@@ -341,8 +342,8 @@ Advisor (2026-12-19, written before compacting the advisor session):
 - Merged: parts 7g and 7h (GPUI, issues #18 and #19), squashed into one commit on 2026-12-23. Slint is gone from `main`.
 - In progress: part 9 (issue #9), branch `part-9`. Its full test is paused at step 1 until parts 7j to 7m are done; it starts again from step 1 on the final build.
 - Done: part 7i (issue #20), on `part-9` at `006e3e5`, CI green, not merged.
-- Running: part 7l (issue #23) in worktree `worktrees/part-9`, branch `part-9`, and part 7m (issue #24) in worktree `worktrees/part-7m` (D67). Parts 7j (issue #21) and 7k (issue #22) are on `part-9` with all tests passing; they close when both Mac builds are green.
-- Next: the advisor commits and pushes for 7l and 7m (D65) and brings them together on `part-9`. Then the part 9 session runs the full test from step 1 on the final build, and the advisor merges `part-9` into `main` when it passes (the user asked for that in advance). The first release is the user's to start.
+- All feature parts (7i to 7m) are written and joined on `part-9` at `bb4c8fd`. The shared CI run is 51409508703 (D68). The sessions of 7l and 7m fix what it finds; parts 7j and 7k are closed and are asked again only for failures in their code.
+- Next: a green run with all tests and both Mac builds, the images and README pictures. Then the part 9 session runs the full test from step 1 on that build, and the advisor merges `part-9` into `main` when it passes (the user asked for that in advance). The first release is the user's to start; before it, the user decides whether the Release workflow also builds arm64 on Intel (D67).
 - Standing user instructions: the user clicks through hands-on checks, guided one step at a time, and the session checks the saved files (D45); merge finished parts after their checks and CI; push `main` after merges; archive a part's session after its merge only when the user says so; remove merged worktrees; no local Rust builds (CI builds, `gh workflow run CI --ref <branch>` when GitHub has no Apple Silicon runner, never delete or force-push branches); scan for the private names in `private.local.md` before every push.
 
 Part 9: (2026-12-23, not done: steps 1 to 4 done; the full test is paused at its step 1)
@@ -383,6 +384,15 @@ Part 9: (2026-12-23, not done: steps 1 to 4 done; the full test is paused at its
      - Select text with the mouse across lines, copy it with Command-C; Copy stack trace.
      - Command-1 and Command-2, the arrow keys after a click into the details, Page Up and Page Down there; an edited prompt is still there after a look at Details.
      - After Details was used: `state.json` and `prompts/` hold nothing of it.
+     From part 7l, at the same step:
+     - One combination in Everyone (priority High, level Error, last seen in the last 7 days, one release) lists the same issues, in the same order, as that search on the Sentry site with the same projects and 90 days.
+     - Each of these alone, compared with the site: environment, first release, error type (one with a backslash, such as a PHP class), unhandled, browser, system, category, URL, HTTP status, one tag of your own, two people at once, events at least 100 (F7l01 to F7l04 are not tried on the real Sentry).
+     - An environment that does not exist: the message names the environment, the filter stays, Change the filters opens the panel.
+     - New with an environment: a short loading state, then only your own matching issues; the count in the menu bar stays, and Check now neither changes it nor notifies.
+     - The search box: a word from a title, a word that is only in the message (Everyone), a short id; the list waits until you stop typing.
+     - Each order in each view; no Priority in Everyone and Resolved.
+     - The panel by keyboard only: Tab, Space, Return, Escape; at the smallest size, in light and dark; many chips scroll and the list stays usable.
+     - Close and open the window: the filters and the order are back, the chips show them, and `settings.json` holds no search text and nobody else's name or address. Saving Settings keeps them.
   8. Issue window: choose an action, type and paste in the prompt, add a note, Copy prompt, Open in Sentry; Check now leaves the text alone.
   9. Real issue, the user picks it: Later, and it returns after the snooze (set to 1 minute for this).
   10. Real issue, the user picks it: Ignore; the count follows and it stays away after Check now.
@@ -395,18 +405,42 @@ Part 9: (2026-12-23, not done: steps 1 to 4 done; the full test is paused at its
 - Files: `.github/workflows/{ci,release}.yml`, `README.md`, `AGENTS.md`, `THIRD_PARTY_NOTICES.md`, `website/src/` (five files). Plan: `README.md`, `facts.md`, `checks.md`, uncommitted for the advisor. No local Rust build.
 - Open questions: should the arm64 build also move to the Intel runner (cross-compiled)? A release otherwise waits for the same scarce arm64 runner, which was lost three times on this day (`main` once, `part-9` twice). Asked, not answered yet.
 
-Part 7k: (2026-12-24, not done: only step 12 is open, it waits for both Mac builds at the head commit)
-- Done: steps 1 to 11. Branch `part-9`, commits `e94096d`, `e1081a8` and `3a8dfe9`, pushed by the advisor (D65), not merged. CI run 51399554200 at `3a8dfe9`: fmt, clippy, 408 tests and the window images are green; its x86_64 build stopped because the runner could not reach crates.io, before it compiled anything. Both Mac builds were green at `4d6e010`.
+Part 7m: (2026-12-24, not done: steps 1 to 7 written in `worktrees/part-7m`, uncommitted; step 8: CI pending, one run together with part 7l)
+- Done: steps 1 to 7. Tests, clippy, images and both Mac builds: CI pending. The code was read against the sources of the crates it uses, never compiled. The code is on the local branch `part-7m`, cut from `part-9` at `1ae0341` (D67). Nothing of it has been seen as an image.
+- How it works: `src/actions/reconcile_assignments.rs` decides what to notify, `hold_notifications.rs` holds it in quiet hours and releases it, `src/services/notifier.rs` words it, and `mac_notification.rs` shows it and receives clicks (F7m01). A click goes through `UiContext::clicked_notification` to `follow_notification` in `issues.rs`. The history is `src/models/history.rs`, kept in `state.json` beside the issues, by issue id.
+- `state.json` gains `substatus` on the user's own issues, `held_issues` (ids) and `history` (time, template name, app). `settings.json` gains `notify_changes` and `quiet_hours`. Old files load.
+- Choices within the plan, for the advisor to check: with both new settings off, Bugbell notifies the same issues at the same time as before, but the text still says "Came back", "Getting worse" or "high priority". A change that the user already saw through Refresh is not notified afterwards. `check_now` over MCP ignores quiet hours, because Claude was asked for the answer, and leaves held issues to the tray app. While paused, held issues wait for Resume.
+- A click on a notification for another issue replaces an edited prompt, as a click on another row does. A click on the issue already on screen leaves everything as it is.
+- The Settings window opens 80 pixels taller (770) for the two new rows; the smallest size did not change.
+- Facts F7m01 to F7m04.
+- Left: CI pending, then the images (new: `issues-history-small`; changed: all Issue and Settings images), new README pictures of the Settings and Issue windows, the checks in the `Part 9:` list and its tidying (when the advisor says so), then the tick in Status.
+
+Part 7l: (2026-12-24, not done: steps 1 to 11 written; CI pending, in the one run with part 7m)
+- State: uncommitted in `worktrees/part-9` on `3a8dfe9`, never compiled (no local Rust build). `cargo fmt` clean, private-name scan clean. The diff and the tests were read through once more against the crate sources; that found two lint errors, which are fixed. Commit message: `feat:[#23] filter by every issue field, search and sort in the Issue window`.
+- How it works: `src/actions/filter_issues.rs` is the filter model: `IssueFilters` holds the choices, `keeps` filters saved records, `needs_sentry` says when only Sentry can answer, `active` names the filters that are on, `without_people` gives what may be saved, and `sentry_query` builds the request. `search_sentry.rs` writes the search terms and is the only place that quotes a value, `sort_issues.rs` has the orders, `remember_views.rs` what `settings.json` keeps for each view (`issue_views`, left out while everything is at its default), and `offer_filter_values.rs` the values to pick from. The panel is `src/ui/windows/filter_panel.rs`; the search box, the sort list and the chips are in `issues.rs`.
+- New and Mine: priority, level, project, badge, dates, events, users, title and short id are answered from `state.json`. For the other fields Bugbell asks Sentry with `is:unresolved assigned:me` (up to 5 pages of 100, like a check) and shows the saved issues among the answers. It asks again when a check brought a new issue, on Refresh and when a filter changes, never on other checks.
+- Changed from part 7i: each view has its own filters now (step 9), so the project no longer carries over from one view to the next. A backslash in a value is no longer doubled (F7l01).
+- Left out, with the reason: users at least in Everyone and Resolved, and sorting them by priority, because Sentry documents neither (F7l03, F7l04). Bugbell's badge only in Mine, because every issue in New is new. Values that end with a backslash or have one before a star are refused with the reason (F7l01). `*` is always a plain star, so there is no "contains" for typed values. In New and Mine the search covers the title and the short id, not the message, which is not saved.
+- Privacy: not saved are the search text, people and teams, tags with a name like `user`, `email` or `session`, and tag or URL values with an `@`. `Settings::save` takes them out itself.
+- Known differences: Sentry counts events within the 90 days of the request, a saved record holds the total Sentry last sent. A record from before parts 7i and 7j has no level or priority until the next check, so those filters leave it out.
+- Facts F7l01 to F7l06. New checks are under step 7 of the list in `Part 9:`.
+- CI pending: fmt, clippy, the tests, the window images and both Mac builds. The user wants one run at the end for 7l and 7m together (told by the advisor on 2026-12-24); this part then fixes what is its own.
+- For the merge with part 7m: in `issues.rs` the header and the rows are unchanged. `Settings` has a new last field `issue_views`; the Settings form does not know it, so the Settings window copies it back before it saves, and any new setting without a form field needs the same.
+- Left: that CI run, the look at the window images `filters`, `filters-small`, `filters-more-small` and `filters-chips-small`, and new README pictures of the Issue window, whose sidebar changed.
+
+Part 7k: (2026-12-24, done; tests green at `3a8dfe9` (408), the Mac builds are checked in the final run of all parts; no hands-on check, D52)
+- Done: steps 1 to 12, except green Mac builds at the head commit. Branch `part-9`, commits `e94096d`, `e1081a8`, `3a8dfe9` and `847928a` (the README picture), pushed by the advisor (D65), not merged. CI run 51399554200 at `3a8dfe9`: fmt, clippy, 408 tests and the window images are green; its x86_64 build stopped because the runner could not reach crates.io, before it compiled anything. Both Mac builds were green at `4d6e010`.
 - Look: Details checked on a sample of the images of runs 51394491501 and 51399554200, light and dark, top, stack trace, request, activity, failed parts and the smallest window size. The first images led to three changes: a shorter overview with the bars of the tags folded, details lined up under what they belong to, and grouped numbers on the charts.
 - Not seen as an image, only tested or not at all: Show all, evidence of issues that are not errors, threads, the unfolded tag bars in their new place, tooltips, and selecting text with the mouse.
 - How it works: `src/actions/load_issue_details.rs` says what to ask and takes the answers, `src/services/sentry_details.rs` sends the requests, `sentry_details_json.rs` reads them, `src/actions/detail_rows.rs` turns what is loaded into small rows, and `src/ui/windows/issue_details.rs` draws only the rows in view. In `issues.rs` only the tabs are new. The requests: the issue, its latest event, the tags and the attachments at once; the feedback when the issue says there may be some; the suspect commits once, after the first event.
 - Private by build: the details have their own types and their own trait (`DetailsSource`), held by `UiContext` only, so neither the prompts nor the MCP server can reach them. Only the issue on screen is held.
 - What Sentry's page shows and Bugbell does not: the replay and attachments themselves (names only), the trace and span view, profiles, logs, similar and merged issues, the grouping beyond its raw values, Seer's analysis, ownership rules, linked tickets beyond their names, activity older than the last 100 entries, more than the top 10 values of a tag, and only the first page of attachments and feedback. Nothing can be changed (D2, D61).
 - Facts F7k01 to F7k06. New checks are under step 7 of the list in `Part 9:`.
-- Left: green CI with both Mac builds at the commit that holds the README picture; then tick Status.
+- Left: both Mac builds, in the final run of all parts. The user wants to develop first and check CI once at the end, because Mac runners are scarce (told by the advisor on 2026-12-24).
 
-Part 7j: (2026-12-24, not done: steps 1 to 13 done, step 14 waits for both Mac builds)
-- Done: steps 1 to 13. Branch `part-9`, commits `35da20f`, `6cbe31d`, `4d6e010` and `0f619fd`, with part 7k's commits between and after them, pushed by the advisor (D65), not merged. CI run 51399554200 at `3a8dfe9`: fmt, clippy, all tests and the window images are green. Its x86_64 build failed because the runner could not reach crates.io, not because of the code.
+Part 7j: (2026-12-24, done; no hands-on check, D52)
+- Done: steps 1 to 14. Branch `part-9`, commits `35da20f`, `6cbe31d`, `4d6e010` and `0f619fd`, with part 7k's commits between and after them, pushed by the advisor (D65), not merged.
+- CI: tests green at `3a8dfe9` (408), both Mac builds last green at `4d6e010`, checked again in the final run of all parts (the user's choice, to spare the scarce Mac runners). The tests are from run 51399554200; its arm64 build got no runner and its x86_64 build could not reach crates.io, so neither compiled. The builds are from run 51394491501. Between `4d6e010` and `3a8dfe9` a few source files changed, so no Mac release build exists of the code as it is now.
 - Look: checked on a sample of the images of runs 51394491501 and 51399554200, light and dark, also at the smallest window size. Priority, Refresh with its time and Open replay fit.
 - Not seen as an image, only tested: the texts for a loading or failed event, a failed refresh, "No replay for the latest event." and the news line after a refresh.
 - How it works: `src/models/event.rs` is the event, `src/services/sentry_event.rs` reads it, `src/actions/describe_event.rs` turns it into the ten placeholders, `src/actions/quote_sentry_data.rs` makes the marked blocks, cuts query strings and shortens blocks for the Claude Desktop link, and `src/actions/load_latest_event.rs` remembers what an open window has loaded. The event is never saved.
@@ -416,7 +450,7 @@ Part 7j: (2026-12-24, not done: steps 1 to 13 done, step 14 waits for both Mac b
 - An event that is not loaded gives "(stack trace not loaded from Sentry)", also when Claude is started while it still loads. An event without the data gives "(no stack trace in Sentry)".
 - The website lists no variables, so it did not change.
 - Facts F7j01 to F7j03. The new hands-on checks are under step 7 of the list in `Part 9:`; the replay link (F7j02) and the values of a real event are proven only there.
-- Left: both Mac builds green, then the size as a fact and the tick in Status.
+- Left: both Mac builds in the final run of all parts. A failure there in the files above comes back to this part. The size at `4d6e010` is in F7k05.
 
 Part 7i: (2026-12-23, done; no hands-on check, D52)
 - Done: steps 1 to 10. Branch `part-9`, head `006e3e5`, three commits on `b7b56e4` (`f2f4173` pushed from the part session with the user's approval, `0e5a93e` and `006e3e5` by the advisor, D65), not merged. CI run 51361780070 is green at the head: fmt, clippy, 327 tests, the window images, and both Mac builds (F7i05).
