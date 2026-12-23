@@ -37,7 +37,9 @@ use crate::models::history::StartedSession;
 use crate::models::issue::{Issue, IssueRecord, IssueStatus, Priority, SentryStatus, Substatus};
 use crate::services::notifier::NotificationTarget;
 use crate::services::sentry::IssuePage as SentryPage;
-use crate::services::watcher::{fetch_issue, fetch_issue_page, fetch_latest_event, fetch_own_matches};
+use crate::services::watcher::{
+    fetch_environments, fetch_issue, fetch_issue_page, fetch_latest_event, fetch_own_matches,
+};
 use crate::support::action::Action;
 use crate::support::errors::AppError;
 use crate::ui::theme::{SPACE_M, SPACE_S, SPACE_XL};
@@ -88,6 +90,8 @@ pub struct IssueWindow {
     sort_choice: Entity<SelectState<Vec<FilterChoice<IssueSort>>>>,
     filter_panel: Entity<FilterPanel>,
     is_filter_panel_open: bool,
+    /// Sentry is asked for its environments once, when the panel opens for the first time.
+    has_asked_environments: bool,
     filter_button_focus: FocusHandle,
     listed_issues: Vec<ListedIssue>,
     shown_issue: Option<ListedIssue>,
@@ -218,6 +222,7 @@ impl IssueWindow {
             sort_choice,
             filter_panel,
             is_filter_panel_open: false,
+            has_asked_environments: false,
             filter_button_focus: cx.focus_handle().tab_stop(true),
             listed_issues: Vec::new(),
             shown_issue: None,
@@ -818,9 +823,43 @@ impl IssueWindow {
         self.is_filter_panel_open = true;
         self.show_choices(window, cx);
         self.offer_known_values(cx);
+        self.request_environments(cx);
         let panel_focus = self.filter_panel.focus_handle(cx);
         panel_focus.focus(window, cx);
         cx.notify();
+    }
+
+    /// Asks Sentry for the environments to pick from. When the token may not read them the user can still type one, so a
+    /// failure is not worth a message.
+    fn request_environments(&mut self, cx: &mut Context<Self>) {
+        if self.has_asked_environments {
+            return;
+        }
+        self.has_asked_environments = true;
+        let services = cx.global::<UiContext>().services.clone();
+        let settings = cx.global::<UiContext>().watcher.settings().clone();
+        let fetching = cx.background_spawn(async move {
+            fetch_environments(
+                services.issue_source.as_ref(),
+                services.secret_store.as_ref(),
+                &settings,
+            )
+        });
+        cx.spawn(async move |issue_window, cx| {
+            let Ok(environments) = fetching.await else {
+                return;
+            };
+            // The window may be closed by now; then there is nobody to tell.
+            let _ = issue_window.update(cx, |issue_window, cx| {
+                for environment in &environments {
+                    issue_window
+                        .known_values
+                        .remember(FilterField::Environment, environment);
+                }
+                issue_window.offer_known_values(cx);
+            });
+        })
+        .detach();
     }
 
     fn close_filter_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1356,7 +1395,8 @@ impl IssueWindow {
             .aria_label("Filters that are on")
             .flex_shrink_0()
             .flex_wrap()
-            .max_h(px(80.))
+            // Four lines, and the top of a fifth one to show that there is more.
+            .max_h(px(98.))
             .overflow_y_scroll()
             .mx(SPACE_M)
             .mt(px(6.))

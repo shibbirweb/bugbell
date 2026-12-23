@@ -507,6 +507,16 @@ pub fn fetch_latest_event(
     issue_source.fetch_latest_event(settings, &token, issue_id)
 }
 
+/// Reads the token and fetches the names of the environments, for the filter panel.
+pub fn fetch_environments(
+    issue_source: &dyn IssueSource,
+    secret_store: &dyn SecretStore,
+    settings: &Settings,
+) -> Result<Vec<String>, AppError> {
+    let token = token_when_set_up(secret_store, settings)?;
+    issue_source.fetch_environments(settings, &token)
+}
+
 /// Reads the token and fetches one part of what the Details tab shows. It is never saved.
 pub fn fetch_details(
     details_source: &dyn DetailsSource,

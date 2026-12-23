@@ -93,9 +93,10 @@ The search box finds issues by title, message or short id. **Filter** opens a pa
 | Number of users | New and Mine |
 
 You can choose several values for one filter; an issue then matches with any of them. Values you type match exactly, so
-a `*` is only a star. Bugbell offers the values it has seen in the issues and events loaded so far. The filters that are
-on stand under the search box, each with a cross. New and Mine search only titles and short ids, because the message is
-not saved on your Mac.
+a `*` is only a star. Bugbell offers the environments of your organization to pick from, when your token may read them,
+and for the other filters the values it has seen in the issues and events loaded so far. The filters that are on stand
+under the search box, each with a cross. New and Mine search only titles and short ids, because the message is not saved
+on your Mac.
 
 **Sort** orders the list by last seen, first seen, events or users, and in New and Mine also by priority.
 

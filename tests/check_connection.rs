@@ -38,6 +38,10 @@ impl IssueSource for TokenRecordingSource {
     fn fetch_latest_event(&self, _settings: &Settings, _token: &str, _issue_id: &str) -> Result<Event, AppError> {
         Err(AppError::SentryNoEvent)
     }
+
+    fn fetch_environments(&self, _settings: &Settings, _token: &str) -> Result<Vec<String>, AppError> {
+        Ok(Vec::new())
+    }
 }
 
 fn acme_settings() -> Settings {

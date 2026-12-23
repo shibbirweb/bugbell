@@ -419,6 +419,31 @@ fn filters_and_sort_are_part_of_every_page_request() {
 }
 
 #[test]
+fn environments_are_read_with_one_get_request_and_without_the_hidden_ones() {
+    let body = r#"[{"id": "1", "name": "production"}, {"id": "2", "name": ""}, {"id": "3"}, 7, {"name": "staging"}]"#;
+    let server = MockSentry::start(vec![CannedResponse::json(200, &[], body)]);
+
+    let environments = SentryClient::new().fetch_environments(&settings_for(&server.base_url(), "acme"), "test-token");
+
+    let requests = server.finish();
+    assert_eq!(environments, Ok(vec!["production".to_string(), "staging".to_string()]));
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].method, "GET");
+    assert_eq!(requests[0].path, "/api/0/organizations/acme/environments/");
+    assert_eq!(requests[0].query_values("visibility"), ["visible"]);
+}
+
+#[test]
+fn environments_the_token_may_not_read_are_an_error() {
+    let server = MockSentry::start(vec![CannedResponse::json(403, &[], "{}")]);
+
+    let environments = SentryClient::new().fetch_environments(&settings_for(&server.base_url(), "acme"), "test-token");
+
+    server.finish();
+    assert_eq!(environments, Err(AppError::SentryMissingScope));
+}
+
+#[test]
 fn a_refused_search_says_what_sentry_says() {
     let answers = [
         (

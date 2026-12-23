@@ -583,6 +583,7 @@ fn render_window(
     let issue_source = FakeIssueSource {
         issues: made_up_sentry_issues(),
         events: [("12".to_string(), preview_event())].into(),
+        environments: ["production", "staging", "development"].map(str::to_string).to_vec(),
         ..FakeIssueSource::default()
     };
     let secret_store = Arc::new(FakeSecretStore {

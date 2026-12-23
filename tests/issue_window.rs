@@ -502,6 +502,7 @@ struct RecordingSource {
     requests: Mutex<Vec<(IssueListing, Option<String>)>>,
     issue_requests: Mutex<Vec<String>>,
     event_requests: Mutex<Vec<String>>,
+    environment_requests: Mutex<usize>,
     fail_with: Mutex<Option<AppError>>,
 }
 
@@ -538,6 +539,10 @@ impl RecordingSource {
 
     fn event_requests(&self) -> Vec<String> {
         self.event_requests.lock().unwrap().clone()
+    }
+
+    fn environment_requests(&self) -> usize {
+        *self.environment_requests.lock().unwrap()
     }
 
     fn request_count(&self) -> usize {
@@ -585,6 +590,14 @@ impl IssueSource for RecordingSource {
             return Err(error);
         }
         self.sentry.fetch_latest_event(settings, token, issue_id)
+    }
+
+    fn fetch_environments(&self, settings: &Settings, token: &str) -> Result<Vec<String>, AppError> {
+        *self.environment_requests.lock().unwrap() += 1;
+        if let Some(error) = self.fail_with.lock().unwrap().clone() {
+            return Err(error);
+        }
+        self.sentry.fetch_environments(settings, token)
     }
 }
 
@@ -1133,6 +1146,83 @@ fn new_asks_sentry_which_issues_match_a_field_it_does_not_save(cx: &mut TestAppC
         assert!(window.try_find("filter-chips").is_none());
     });
     assert_eq!(source.request_count(), 2);
+}
+
+fn source_with_environments(environments: &[&str]) -> Arc<RecordingSource> {
+    Arc::new(RecordingSource {
+        sentry: FakeIssueSource {
+            issues: issues_of_everyone(),
+            environments: environments.iter().map(|name| name.to_string()).collect(),
+            ..FakeIssueSource::default()
+        },
+        ..RecordingSource::default()
+    })
+}
+
+#[gpui_kit::test]
+fn environments_are_picked_from_sentrys_list(cx: &mut TestAppContext) {
+    let source = source_with_environments(&["staging", "production"]);
+    let test = IssueTest::open_with_sentry(acme_settings(Path::new("/path/to/repo")), &[], source.clone(), cx);
+    test.click("view-everyone", cx);
+    assert_eq!(source.environment_requests(), 0);
+
+    test.click("open-filters", cx);
+    assert_eq!(source.environment_requests(), 1);
+    test.click("pick-environment-production", cx);
+    test.click("pick-environment-staging", cx);
+    let (listing, _) = source.last_request();
+    assert_eq!(
+        listing.filters.values_of(FilterField::Environment),
+        ["production", "staging"]
+    );
+
+    test.click("close-filters", cx);
+    test.click("open-filters", cx);
+    assert_eq!(source.environment_requests(), 1);
+    test.act(cx, |window, _| {
+        let staging = window.find("pick-environment-staging");
+        assert_eq!(staging.selected(), Some(true));
+    });
+}
+
+#[gpui_kit::test]
+fn many_environments_show_the_first_ten_until_the_user_types(cx: &mut TestAppContext) {
+    let names: Vec<String> = (10..30).map(|number| format!("review-{number}")).collect();
+    let source = source_with_environments(&names.iter().map(String::as_str).collect::<Vec<_>>());
+    let test = IssueTest::open_with_sentry(acme_settings(Path::new("/path/to/repo")), &[], source, cx);
+    test.click("open-filters", cx);
+    test.act(cx, |window, _| {
+        assert!(window.try_find("pick-environment-review-19").is_some());
+        assert!(window.try_find("pick-environment-review-20").is_none());
+    });
+
+    type_into("filter-environment", "w-27", &test, cx);
+    test.act(cx, |window, _| {
+        assert!(window.try_find("pick-environment-review-27").is_some());
+        assert!(window.try_find("pick-environment-review-10").is_none());
+    });
+}
+
+#[gpui_kit::test]
+fn without_sentrys_list_an_environment_can_still_be_typed(cx: &mut TestAppContext) {
+    let source = source_with_environments(&["production"]);
+    let test = IssueTest::open_with_sentry(acme_settings(Path::new("/path/to/repo")), &[], source.clone(), cx);
+    test.click("view-everyone", cx);
+    *source.fail_with.lock().unwrap() = Some(AppError::SentryMissingScope);
+    test.click("open-filters", cx);
+    assert_eq!(source.environment_requests(), 1);
+    test.act(cx, |window, _| {
+        assert_eq!(row_count(window), 3);
+        assert!(window.try_find("issue-status").is_none());
+        assert!(window.try_find("filter-problem").is_none());
+        assert!(window.try_find("pick-environment-production").is_none());
+    });
+
+    *source.fail_with.lock().unwrap() = None;
+    type_into("filter-environment", "staging", &test, cx);
+    test.act(cx, |window, cx| window.press("enter", cx));
+    let (listing, _) = source.last_request();
+    assert_eq!(listing.filters.values_of(FilterField::Environment), ["staging"]);
 }
 
 #[gpui_kit::test]

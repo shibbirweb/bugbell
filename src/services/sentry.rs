@@ -32,6 +32,9 @@ pub trait IssueSource {
 
     /// The issue's latest event.
     fn fetch_latest_event(&self, settings: &Settings, token: &str, issue_id: &str) -> Result<Event, AppError>;
+
+    /// The names of the organization's environments, without the hidden ones.
+    fn fetch_environments(&self, settings: &Settings, token: &str) -> Result<Vec<String>, AppError>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -141,6 +144,12 @@ impl IssueSource for SentryClient {
         let query = vec![("collapse", "adjacentEvents".to_string())];
         let answer = self.get(settings, token, &path, query, AppError::SentryNoEvent)?;
         parse_event(&answer.body)
+    }
+
+    fn fetch_environments(&self, settings: &Settings, token: &str) -> Result<Vec<String>, AppError> {
+        let query = vec![("visibility", "visible".to_string())];
+        let answer = self.get_below_organization(settings, token, "environments/", query, org_not_found(settings))?;
+        parse_environments(&answer.body)
     }
 }
 
@@ -273,6 +282,19 @@ fn parse_issues(body: &str) -> Result<Vec<Issue>, AppError> {
         .into_iter()
         .filter_map(|item| serde_json::from_value::<SentryIssueJson>(item).ok())
         .filter_map(SentryIssueJson::into_issue)
+        .collect())
+}
+
+/// An environment without a name is left out: nobody could tell what it is.
+fn parse_environments(body: &str) -> Result<Vec<String>, AppError> {
+    let items: Vec<Value> = serde_json::from_str(body).map_err(|error| AppError::SentryResponse {
+        message: error.to_string(),
+    })?;
+    Ok(items
+        .iter()
+        .filter_map(|item| item.get("name").and_then(Value::as_str))
+        .filter(|name| !name.trim().is_empty())
+        .map(str::to_string)
         .collect())
 }
 

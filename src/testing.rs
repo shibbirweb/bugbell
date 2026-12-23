@@ -122,6 +122,7 @@ pub fn sample_record(issue_id: &str, status: IssueStatus, first_seen_by_app: i64
 pub struct FakeIssueSource {
     pub issues: Vec<Issue>,
     pub events: HashMap<String, Event>,
+    pub environments: Vec<String>,
     /// The ids that match a filter only Sentry can answer. Every issue does when it is `None`.
     pub matching_ids: Option<Vec<String>>,
     pub fail_with: Option<AppError>,
@@ -178,6 +179,13 @@ impl IssueSource for FakeIssueSource {
             return Err(error.clone());
         }
         self.events.get(issue_id).cloned().ok_or(AppError::SentryNoEvent)
+    }
+
+    fn fetch_environments(&self, _settings: &Settings, _token: &str) -> Result<Vec<String>, AppError> {
+        match &self.fail_with {
+            Some(error) => Err(error.clone()),
+            None => Ok(self.environments.clone()),
+        }
     }
 }
 

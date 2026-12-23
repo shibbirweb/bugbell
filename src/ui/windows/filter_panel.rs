@@ -735,7 +735,7 @@ impl Render for FilterPanel {
 }
 
 /// How many known values a filter offers before the user types.
-const OFFERED_VALUES: usize = 8;
+const OFFERED_VALUES: usize = 10;
 
 const UNSEARCHABLE: &str = "Sentry cannot search for a value that ends with a backslash or has one before a star.";
 
