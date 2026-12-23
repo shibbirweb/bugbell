@@ -29,13 +29,15 @@ The folders follow the Laravel Rust starter's layout and style (without using th
 |---|---|
 | `Cargo.toml` | `[lib] name = "app"`, so tests import `app::...` |
 | `rustfmt.toml` | `max_width = 120` |
-| `.github/workflows/` | `ci.yml` (tests, window images, both macOS builds), `release.yml` (the only way to release), `pages.yml` (the website) |
-| `.github/scripts/` | `changelog-section.sh`: checks `CHANGELOG.md` and cuts the release notes |
+| `.github/workflows/` | `ci.yml` (tests and builds on macOS, Linux and Windows, window images, smoke tests), `release.yml` (the only way to release), `pages.yml` (the website) |
+| `.github/scripts/` | `changelog-section.sh`: checks `CHANGELOG.md` and cuts the release notes. `smoke-*`: start the built app on Linux and Windows |
 | `resources/icons/` | tray and app icons |
 | `resources/readme/` | README pictures: window images made by `tests/window_images.rs`, the diagram, the menu bar |
 | `resources/skill/SKILL.md` | the Claude Code skill shipped to users (uses the MCP tools) |
 | `resources/macos/Info.plist` | bundle template |
-| `scripts/bundle-macos.sh` | builds the macOS `.app` |
+| `resources/linux/`, `resources/windows/` | the desktop file and `INSTALL.txt`, and the icon of the `.exe` |
+| `build.rs` | puts the icon and the version into the `.exe`; does nothing on other systems |
+| `scripts/` | `bundle-macos.sh` builds the macOS `.app`, `package-linux.sh` and `package-windows.sh` the files for those systems |
 | `src/main.rs` | dispatch only: no argument runs the tray app, `mcp` runs `console/mcp.rs` |
 | `src/app.rs` | `configure()`: builds the services and the Watcher and wires them (composition root) |
 | `src/lib.rs` | declares the modules |

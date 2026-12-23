@@ -2,8 +2,8 @@ name: Release
 
 # The only way to release. Add lines under `## [Unreleased]` in CHANGELOG.md as you work, then run
 # this workflow on main and pick patch, minor or major. It bumps the version, turns the Unreleased
-# section into the release notes, commits and tags `chore(release): vX.Y.Z`, builds the macOS zips
-# and publishes the GitHub release. Re-running after a failure finishes the same version: when the
+# section into the release notes, commits and tags `chore(release): vX.Y.Z`, builds the macOS,
+# Windows and Linux files and publishes the GitHub release when all of them are there. Re-running after a failure finishes the same version: when the
 # tag for the version in Cargo.toml exists but has no release yet, the bump is skipped.
 
 on:
@@ -156,19 +156,17 @@ jobs:
   macos:
     name: build macOS (${{ matrix.arch }})
     needs: prepare
-    runs-on: ${{ matrix.runner }}
-    # GitHub often has no arm64 Mac free. Only the arm64 build waits for one, and losing it keeps the
-    # other build: "Re-run failed jobs" then repeats only what is missing.
+    # Both on Intel: GitHub often has no arm64 Mac free, and Apple's tools build for either processor on both. One build
+    # that fails keeps the other: "Re-run failed jobs" then repeats only what is missing.
+    runs-on: macos-26-intel
     strategy:
       fail-fast: false
       matrix:
         include:
           - target: aarch64-apple-darwin
             arch: arm64
-            runner: macos-latest
           - target: x86_64-apple-darwin
             arch: x86_64
-            runner: macos-26-intel
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
       TARGET: ${{ matrix.target }}
@@ -193,6 +191,9 @@ jobs:
           fi
           scripts/bundle-macos.sh "target/$TARGET/release/bugbell"
           codesign --verify --verbose dist/Bugbell.app
+
+      - name: Check the processor of the app
+        run: test "$(lipo -archs dist/Bugbell.app/Contents/MacOS/bugbell)" = "$ARCH"
 
       # Notarization, off until there is a paid Apple Developer account. It needs the repository
       # secrets APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD (an app-specific password) and the
@@ -284,15 +285,10 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  # Off until the Windows rollout. To turn it on, delete `if: false` and add `windows` to the
-  # publish job's `needs`. It uploads Bugbell-<version>-windows-x86_64.zip holding bugbell.exe.
   windows:
-    name: build Windows (off)
-    if: false
+    name: build Windows
     needs: prepare
     runs-on: windows-latest
-    env:
-      VERSION: ${{ needs.prepare.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -303,28 +299,21 @@ jobs:
       - name: Build
         run: cargo build --release --locked
 
-      - name: Zip
-        run: |
-          zip_name="Bugbell-$VERSION-windows-x86_64.zip"
-          mkdir -p release
-          7z a "release/$zip_name" ./target/release/bugbell.exe
-          (cd release && sha256sum "$zip_name" > "$zip_name.sha256")
+      - name: Package
+        run: scripts/package-windows.sh target/release/bugbell.exe
 
       - uses: actions/upload-artifact@v7
         with:
           name: release-windows-x86_64
           path: release/
           if-no-files-found: error
+          overwrite: true
 
-  # Off until the Linux rollout. To turn it on, delete `if: false` and add `linux` to the publish
-  # job's `needs`. It uploads Bugbell-<version>-linux-x86_64.tar.gz; an AppImage or .deb comes later.
   linux:
-    name: build Linux (off)
-    if: false
+    name: build Linux
     needs: prepare
-    runs-on: ubuntu-latest
-    env:
-      VERSION: ${{ needs.prepare.outputs.version }}
+    # The oldest Ubuntu GitHub has: a program built here also starts on systems with a newer C library, not the reverse.
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7
         with:
@@ -333,25 +322,22 @@ jobs:
       - name: Install system packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y pkg-config libgtk-3-dev libxdo-dev libayatana-appindicator3-dev libdbus-1-dev
+          sudo apt-get install -y pkg-config libxkbcommon-dev libxkbcommon-x11-dev libfontconfig-dev libxcb1-dev
 
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Build
         run: cargo build --release --locked
 
-      - name: Archive
-        run: |
-          archive_name="Bugbell-$VERSION-linux-x86_64.tar.gz"
-          mkdir -p release
-          tar -czf "release/$archive_name" -C target/release bugbell
-          (cd release && sha256sum "$archive_name" > "$archive_name.sha256")
+      - name: Package
+        run: scripts/package-linux.sh target/release/bugbell
 
       - uses: actions/upload-artifact@v7
         with:
           name: release-linux-x86_64
           path: release/
           if-no-files-found: error
+          overwrite: true
 
   publish:
     name: publish the GitHub release
@@ -359,6 +345,8 @@ jobs:
       - prepare
       - macos
       - universal
+      - windows
+      - linux
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -375,6 +363,13 @@ jobs:
           pattern: release-*
           path: release
           merge-multiple: true
+
+      - name: Check that every file is there and unchanged
+        run: |
+          cd release
+          for package in macos-arm64.zip macos-x86_64.zip macos-universal.zip windows-x86_64.zip linux-x86_64.tar.gz; do
+            sha256sum -c "Bugbell-$VERSION-$package.sha256"
+          done
 
       - name: Release notes from CHANGELOG.md
         run: bash .github/scripts/changelog-section.sh print "$VERSION" | tee release-notes.md

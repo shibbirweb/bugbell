@@ -42,3 +42,4 @@ Add a line under `## [Unreleased]` with every user-visible change, in `### Featu
 - Quiet hours: between two times of day Bugbell keeps checking and counting but shows no notification, then sums up in one what is still new. The menu bar menu says until when it is quiet.
 - The Issue window shows when Claude was last started for an issue, with which template and in which app, with earlier starts folded behind it. The last 20 per issue are kept for 180 days.
 - Copy summary copies a short text about an issue for a teammate, without data about the affected users.
+- Windows and Linux (x86_64), as a preview: built, tested and started automatically, not yet used by hand. On Windows Bugbell is one `Bugbell.exe` in the notification area. On Linux it shows in the tray of desktops that support StatusNotifierItem, and runs in its window on those that do not.

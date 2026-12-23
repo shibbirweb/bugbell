@@ -26,7 +26,7 @@ export function Hero() {
         <div className="flex flex-col items-center text-center lg:items-start lg:text-left">
           <BlurFade delay={0.05}>
             <Badge variant="outline" className="h-6 bg-background/70 px-2.5 text-muted-foreground">
-              Open source, MIT, macOS first
+              Open source, MIT, for macOS, Windows and Linux
             </Badge>
           </BlurFade>
           <BlurFade delay={0.12} className="mt-8">
@@ -41,7 +41,7 @@ export function Hero() {
           <BlurFade delay={0.36} className="mt-8 flex flex-wrap justify-center gap-3 lg:justify-start">
             <a href={site.latestReleaseUrl} className={cn(buttonVariants({ size: "lg" }), "h-11 gap-2 px-5 text-base")}>
               <Download className="size-4" />
-              Download for macOS
+              Download Bugbell
             </a>
             <a
               href={site.repositoryUrl}
