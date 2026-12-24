@@ -102,6 +102,8 @@ impl Launcher for TerminalLauncher {
         command.args(&command_spec.args);
         #[cfg(windows)]
         open_in_new_console(&mut command);
+        #[cfg(target_os = "linux")]
+        crate::services::graphics::keep_choice_from(&mut command);
         let mut child = command.spawn().map_err(|error| AppError::LaunchFailed {
             program: command_spec.program.clone(),
             message: error.to_string(),

@@ -1,10 +1,13 @@
 pub mod claude_desktop;
+#[cfg(target_os = "linux")]
+pub mod graphics;
 pub mod keychain;
 pub mod login_item;
 #[cfg(target_os = "macos")]
 pub mod mac_notification;
 pub mod notifier;
 pub mod opener;
+pub mod running_instance;
 pub mod sentry;
 pub mod sentry_details;
 pub mod sentry_details_json;

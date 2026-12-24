@@ -10,6 +10,7 @@ use crate::services::keychain::Keychain;
 use crate::services::login_item::{LoginItem, SystemLoginItem};
 use crate::services::notifier::{DesktopNotifier, NotificationTarget};
 use crate::services::opener::SystemLinkOpener;
+use crate::services::running_instance::RunningInstance;
 use crate::services::sentry::SentryClient;
 use crate::services::sentry_details::DetailsSource;
 use crate::services::terminal::TerminalLauncher;
@@ -25,6 +26,11 @@ pub struct App {
     pub login_item: Arc<dyn LoginItem + Send + Sync>,
     pub notification_clicks: Receiver<NotificationTarget>,
     pub startup_error: Option<String>,
+}
+
+/// `None` when Bugbell runs already.
+pub fn claim_running_instance() -> Result<Option<RunningInstance>, AppError> {
+    RunningInstance::claim(&AppPaths::resolve()?.data_dir)
 }
 
 /// Builds the real services and the Watcher. An unreadable `settings.json` or `templates.json` is reported in the

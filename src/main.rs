@@ -15,6 +15,20 @@ fn main() -> ExitCode {
 }
 
 fn run_tray_app() -> ExitCode {
+    #[cfg(target_os = "linux")]
+    {
+        app::support::graphics_log::print_when_asked();
+        app::services::graphics::avoid_software_vulkan();
+    }
+    let mut running_instance = None;
+    // macOS itself brings up the app that runs.
+    if !cfg!(target_os = "macos") {
+        match app::app::claim_running_instance() {
+            Ok(Some(claimed_instance)) => running_instance = Some(claimed_instance),
+            Ok(None) => return ExitCode::SUCCESS,
+            Err(error) => eprintln!("bugbell: cannot tell whether Bugbell runs already: {error}"),
+        }
+    }
     let configured_app = match app::app::configure() {
         Ok(configured_app) => configured_app,
         Err(error) => {
@@ -22,6 +36,6 @@ fn run_tray_app() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    app::ui::run(configured_app);
+    app::ui::run(configured_app, running_instance);
     ExitCode::SUCCESS
 }

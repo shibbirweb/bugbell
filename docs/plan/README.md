@@ -351,7 +351,8 @@ Advisor (2026-12-19, written before compacting the advisor session):
 - Merged: all feature parts (7i to 7m) and part 9's docs, squashed from `part-9` at `1762c3a` into one commit on 2026-12-24. Run 51421409543 was fully green there: 501 tests, clippy and both Mac builds, the arm64 one built on an Intel Mac (D67, D68).
 - Merged: part 10 (issue #10), squashed from `part-10` at `137d90e` on 2026-12-24. Run 51459792138 was green there on macOS, Windows and Linux.
 - Released: 0.1.0 on 2026-12-24 (Release run 51463943799, tag `v0.1.0`) with macOS, Windows and Linux files. Known problems, named in the release notes: black windows on Ubuntu 22.04 without a graphics card (F1009, F1010), and a second copy on a second start on Windows and Linux.
-- Next: 0.1.1 with both fixes, on branch `part-10b`. The advisor merges it when all systems pass and asks the user before releasing it.
+- Merged: both fixes for 0.1.1, squashed from `part-10c` at `edc4768` on 2026-12-24. Run 51471068193 was green on macOS, Windows and Linux, and the windows on Ubuntu 22.04 draw.
+- Next: the user decides about releasing 0.1.1 (Release workflow with `patch`).
 - Standing user instructions: the user clicks through hands-on checks, guided one step at a time, and the session checks the saved files (D45); merge finished parts after their checks and CI; push `main` after merges; archive a part's session after its merge only when the user says so; remove merged worktrees; no local Rust builds (CI builds, `gh workflow run CI --ref <branch>` when GitHub has no Apple Silicon runner, never delete or force-push branches); scan for the private names in `private.local.md` before every push.
 
 Part 9: (2026-12-23, not done: steps 1 to 4 done; the full test is paused at its step 1)
