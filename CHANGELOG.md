@@ -6,6 +6,8 @@ Add a line under `## [Unreleased]` with every user-visible change, in `### Featu
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-24
+
 ### Fixes
 
 - Windows no longer stay empty on Linux computers without a graphics card and with older drivers, such as virtual machines with Ubuntu 22.04. Bugbell draws with OpenGL there.
