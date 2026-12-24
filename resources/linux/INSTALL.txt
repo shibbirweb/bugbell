@@ -16,7 +16,7 @@ Then start Bugbell from your applications, or run ~/.local/bin/bugbell.
 It needs:
 
   - A 64-bit desktop with X11 or Wayland and a Vulkan or OpenGL driver, as new as Ubuntu 22.04 or Debian 12.
-    On Ubuntu 22.04 the windows stayed black in our automatic test. Use a newer system if you see that.
+    If a window stays empty, please report it with what BUGBELL_GRAPHICS_LOG=1 ~/.local/bin/bugbell prints.
   - libxkbcommon-x11 (on Debian and Ubuntu: sudo apt-get install libxkbcommon-x11-0).
   - A Secret Service for the Sentry token, such as GNOME Keyring or KWallet.
   - x-terminal-emulator, gnome-terminal, konsole or xterm, to open Claude Code in.

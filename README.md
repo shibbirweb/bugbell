@@ -265,8 +265,7 @@ Download the file for your computer from the
 | Linux, 64-bit (preview) | `Bugbell-0.1.0-linux-x86_64.tar.gz` |
 
 **Windows and Linux are a preview.** They are built, tested and started automatically for every change, but nobody has
-used them by hand yet. Please [report](https://github.com/shibbirweb/bugbell/issues) what does not work. One thing is known: starting Bugbell a second
-time there runs a second copy, and both notify you. Quit one from its tray menu.
+used them by hand yet. Please [report](https://github.com/shibbirweb/bugbell/issues) what does not work.
 
 Each file has a `.sha256` file next to it. To check a download, run `shasum -a 256 -c <file>.sha256` (on Linux
 `sha256sum -c <file>.sha256`) in the folder that holds both.
@@ -296,11 +295,10 @@ prompt itself, because Windows could run parts of the text as commands.
 
 ### Linux
 
-Unpack the file and follow `INSTALL.txt` in it. Bugbell needs X11 or Wayland, a graphics driver with Vulkan or OpenGL,
-and a Secret Service such as GNOME Keyring or KWallet for the token. It starts on systems as new as Ubuntu 22.04 or
-Debian 12, but **on Ubuntu 22.04 its windows stayed black in our automatic test**, while they draw correctly on the
-newest Ubuntu. Whether that also happens on a real computer with a graphics card is not known yet, so use a recent
-system for now.
+Unpack the file and follow `INSTALL.txt` in it. Bugbell needs a system as new as Ubuntu 22.04 or Debian 12, X11 or
+Wayland, a graphics driver with Vulkan or OpenGL, and a Secret Service such as GNOME Keyring or KWallet for the token.
+It was tried automatically on Ubuntu 22.04, 24.04 and the newest one, all without a graphics card. If a window stays
+empty on yours, please report it with what `BUGBELL_GRAPHICS_LOG=1 bugbell` prints.
 
 Its icon shows in the tray of KDE Plasma and of other desktops that support StatusNotifierItem. GNOME needs the
 [AppIndicator and KStatusNotifierItem Support](https://extensions.gnome.org/extension/615/appindicator-support/)
