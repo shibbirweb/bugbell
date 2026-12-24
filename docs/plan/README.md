@@ -401,16 +401,17 @@ Part 9: (2026-12-23, not done: steps 1 to 4 done; the full test is paused at its
 - Files: `.github/workflows/{ci,release}.yml`, `README.md`, `AGENTS.md`, `THIRD_PARTY_NOTICES.md`, `website/src/` (five files). Plan: `README.md`, `facts.md`, `checks.md`, uncommitted for the advisor. No local Rust build.
 - Open questions: should the arm64 build also move to the Intel runner (cross-compiled)? A release otherwise waits for the same scarce arm64 runner, which was lost three times on this day (`main` once, `part-9` twice). Asked, not answered yet.
 
-Part 10: (2026-12-24, merged into `main`; one problem open: empty windows on Ubuntu 22.04)
+Part 10: (2026-12-24, merged into `main`; the empty windows on Ubuntu 22.04 are fixed on `part-10b` for 0.1.1)
 - Done: steps 1 to 10. Branch `part-10`, head `137d90e`, merged as `7ebc42e`. CI run 51459792138 is green on all three systems: 505 tests on macOS, 506 on Linux, 507 on Windows, clippy, the release builds, the packages and the smoke tests. The advisor wrote the changes of step 7 and step 9 (D72).
-- Open: on `ubuntu-22.04` the Linux app starts, but its windows stay empty (F1008). The smoke test passed there because it only looked for the windows. The same package draws them on `ubuntu-latest`. The cause is not known, nor whether computers with a graphics card are affected. Until then only the newest Ubuntu is known to work, although the README and `INSTALL.txt` name Ubuntu 22.04 and Debian 12.
-- Next: in `worktrees/part-10`, not committed and not run, is a smoke test that fails on an empty window, and a temporary CI job that starts the built package on Ubuntu 22.04 with the old driver, with OpenGL only and with a new Mesa. Remove that job once the cause is found.
+- In 0.1.0, fixed on branch `part-10b` (from `main`, not merged yet): on Ubuntu 22.04 the windows stayed empty (F1008, F1009), which the smoke test did not see. Bugbell now draws with OpenGL when Vulkan has only a software driver (`services/graphics.rs`), and the smoke tests fail on an empty window. CI run 51468287388 at `777708a` is green on Linux and Windows, and the pictures were looked at (F1011).
+- Also on `part-10b`: a second start on Windows and Linux brings up the Bugbell that runs (`services/running_instance.rs`: a lock file and a request file, looked at once a second). `BUGBELL_GRAPHICS_LOG=1` on Linux prints what the graphics libraries report, and nothing else, so never the token.
+- Next: run CI with the Mac jobs for `part-10b`, add the docs, merge, release 0.1.1.
 - How it works: the Linux tray uses the D-Bus backend of `tray-icon` (`ksni`) instead of the GTK loop of step 3, so no GTK is needed (F1003). `services/tray_host.rs` asks whether the desktop shows tray icons; without one `run_without_tray` in `src/ui/mod.rs` opens the Issue window. `ui/windows/window_frame.rs` draws a title bar where the desktop does not. On Windows links open with `rundll32` (D71), and only `claude.exe` gets the prompt as text; other commands get the path of the prompt file (`powershell_script` in `services/terminal.rs`).
 - Tests changed: two for Windows, the terminal command and the opener of links, because both were wrong there. No check for macOS changed.
 - Not tried by anyone: real notifications and clicks on them, saving a token, start at login, a real terminal window, Claude Desktop, Wayland, Windows 10 and 11 (CI has Windows Server).
-- After the release: a second start runs a second copy on Windows and Linux.
+- Not known: whether an old Vulkan driver of a real graphics card also leaves windows empty; only computers without one were tried.
 - The version, changelog and README steps of the Release workflow were tried on a copy. Pushing the tag, the universal Mac app, the check of all files and publishing run for the first time in the release.
-- Facts F1001 to F1008.
+- Facts F1001 to F1011.
 
 Part 7m: (2026-12-24, done; no hands-on check, D52)
 - Done: steps 1 to 8. Branch `part-9`, commits `bb4c8fd`, `7ecc6f6` and `aaf6e20`, pushed by the advisor (D65), not merged. CI run 51413835482 is green at `dc5b1eb`, together with part 7l: fmt, clippy, 496 tests, the window images and both Mac builds.
